@@ -3,6 +3,7 @@ import { Message, ChatStreamEvent } from '@/types/chat';
 import { ChatService, ConnectionState, getChatService } from '@/services/chatService';
 import { getMessageQueue } from '@/utils/messageQueue';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { config } from '@/config';
 
 export interface UseChatOptions {
   conversationId?: string;
@@ -33,7 +34,7 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
   const {
     conversationId: initialConversationId,
     autoConnect = true,
-    websocketUrl = 'http://localhost:3001',
+    websocketUrl = config.WEBSOCKET_URL,
     authToken: providedAuthToken,
   } = options;
 

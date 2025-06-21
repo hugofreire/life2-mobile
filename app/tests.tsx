@@ -10,12 +10,14 @@ export default function TestsScreen() {
   const [authResult, setAuthResult] = useState<string | null>(null);
   const [websocketResult, setWebsocketResult] = useState<string | null>(null);
   const [openaiResult, setOpenaiResult] = useState<string | null>(null);
+  const [geminiResult, setGeminiResult] = useState<string | null>(null);
   const [conversationResult, setConversationResult] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isDatabaseLoading, setIsDatabaseLoading] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(false);
   const [isWebsocketLoading, setIsWebsocketLoading] = useState(false);
   const [isOpenaiLoading, setIsOpenaiLoading] = useState(false);
+  const [isGeminiLoading, setIsGeminiLoading] = useState(false);
   const [isConversationLoading, setIsConversationLoading] = useState(false);
   
   // Store the created conversation ID for other tests
@@ -295,6 +297,28 @@ export default function TestsScreen() {
     }
   };
 
+  const runGeminiTest = async () => {
+    setIsGeminiLoading(true);
+    setGeminiResult(null);
+    
+    try {
+      const apiUrl = Platform.OS === 'web' ? 'http://localhost:3001' : 'http://10.0.2.2:3001';
+      const response = await fetch(`${apiUrl}/health/gemini`);
+      const data = await response.json();
+      
+      if (response.ok && data.success) {
+        setGeminiResult(`Gemini Connected ✅ (${data.test.responseLength} chars response)`);
+      } else {
+        setGeminiResult(`Gemini Failed ❌ (${data.error || 'Unknown error'})`);
+      }
+    } catch (error) {
+      console.error('Gemini test error:', error);
+      setGeminiResult('Error ❌ (Connection failed)');
+    } finally {
+      setIsGeminiLoading(false);
+    }
+  };
+
   return (
     <ThemedView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -422,6 +446,25 @@ export default function TestsScreen() {
             {openaiResult && (
               <ThemedView style={styles.resultContainer}>
                 <ThemedText style={styles.resultText}>{openaiResult}</ThemedText>
+              </ThemedView>
+            )}
+          </ThemedView>
+
+          <ThemedView style={styles.testItem}>
+            <ThemedText style={styles.testName}>Gemini AI Service Test</ThemedText>
+            <TouchableOpacity 
+              style={[styles.button, isGeminiLoading && styles.buttonDisabled]} 
+              onPress={runGeminiTest}
+              disabled={isGeminiLoading}
+            >
+              <ThemedText style={styles.buttonText}>
+                {isGeminiLoading ? 'Testing...' : 'Run Gemini Test'}
+              </ThemedText>
+            </TouchableOpacity>
+            
+            {geminiResult && (
+              <ThemedView style={styles.resultContainer}>
+                <ThemedText style={styles.resultText}>{geminiResult}</ThemedText>
               </ThemedView>
             )}
           </ThemedView>
