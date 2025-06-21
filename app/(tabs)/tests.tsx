@@ -1,20 +1,26 @@
 import { StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
 import { useState } from 'react';
-import { Text as ThemedText, View as ThemedView } from '@/components/Themed';
+import { Text as ThemedText, View as ThemedView, useThemeColor } from '@/components/Themed';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { io } from 'socket.io-client';
 
 // Conditional import for HealthKit (iOS only)
 let HealthKit: any = null;
+let healthKitError: string | null = null;
 if (Platform.OS === 'ios') {
   try {
     HealthKit = require('expo-health-kit');
   } catch (error) {
     console.warn('HealthKit not available:', error);
+    healthKitError = error.message || 'Unknown import error';
   }
 }
 
 export default function TestsScreen() {
+  const backgroundColor = useThemeColor({}, 'background');
+  const textColor = useThemeColor({}, 'text');
+  const tintColor = useThemeColor({}, 'tint');
+  
   const [sanityResult, setSanityResult] = useState<string | null>(null);
   const [databaseResult, setDatabaseResult] = useState<string | null>(null);
   const [authResult, setAuthResult] = useState<string | null>(null);
@@ -343,7 +349,11 @@ export default function TestsScreen() {
       }
 
       if (!HealthKit) {
-        setHealthKitResult('HealthKit Module Not Found ❌ (Package not loaded)');
+        if (healthKitError) {
+          setHealthKitResult(`HealthKit Module Error ❌ (${healthKitError})`);
+        } else {
+          setHealthKitResult('HealthKit Module Not Found ❌ (Requires dev build, not Expo Go)');
+        }
         return;
       }
 
@@ -401,12 +411,14 @@ export default function TestsScreen() {
     <ThemedView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
         <ThemedText style={styles.title}>🧪 Test Suite</ThemedText>
-        <ThemedText style={styles.subtitle}>Web-only testing interface</ThemedText>
+        <ThemedText style={styles.subtitle}>
+          {Platform.OS === 'web' ? 'Web testing interface' : 'Mobile testing interface'}
+        </ThemedText>
         
         <ThemedView style={styles.testSection}>
           <ThemedText style={styles.sectionTitle}>API Tests</ThemedText>
           
-          <ThemedView style={styles.testItem}>
+          <ThemedView style={[styles.testItem, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : '#f5f5f5' }]}>
             <ThemedText style={styles.testName}>Sanity Endpoint Check</ThemedText>
             <TouchableOpacity 
               style={[styles.button, isLoading && styles.buttonDisabled]} 
@@ -419,13 +431,13 @@ export default function TestsScreen() {
             </TouchableOpacity>
             
             {sanityResult && (
-              <ThemedView style={styles.resultContainer}>
+              <ThemedView style={[styles.resultContainer, { backgroundColor: backgroundColor === '#000' ? '#1d4ed8' : '#e8f5e8' }]}>
                 <ThemedText style={styles.resultText}>{sanityResult}</ThemedText>
               </ThemedView>
             )}
           </ThemedView>
 
-          <ThemedView style={styles.testItem}>
+          <ThemedView style={[styles.testItem, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : '#f5f5f5' }]}>
             <ThemedText style={styles.testName}>Database Connection Check</ThemedText>
             <TouchableOpacity 
               style={[styles.button, isDatabaseLoading && styles.buttonDisabled]} 
@@ -438,13 +450,13 @@ export default function TestsScreen() {
             </TouchableOpacity>
             
             {databaseResult && (
-              <ThemedView style={styles.resultContainer}>
+              <ThemedView style={[styles.resultContainer, { backgroundColor: backgroundColor === '#000' ? '#1d4ed8' : '#e8f5e8' }]}>
                 <ThemedText style={styles.resultText}>{databaseResult}</ThemedText>
               </ThemedView>
             )}
           </ThemedView>
 
-          <ThemedView style={styles.testItem}>
+          <ThemedView style={[styles.testItem, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : '#f5f5f5' }]}>
             <ThemedText style={styles.testName}>Authentication Flow Test</ThemedText>
             <TouchableOpacity 
               style={[styles.button, isAuthLoading && styles.buttonDisabled]} 
@@ -457,13 +469,13 @@ export default function TestsScreen() {
             </TouchableOpacity>
             
             {authResult && (
-              <ThemedView style={styles.resultContainer}>
+              <ThemedView style={[styles.resultContainer, { backgroundColor: backgroundColor === '#000' ? '#1d4ed8' : '#e8f5e8' }]}>
                 <ThemedText style={styles.resultText}>{authResult}</ThemedText>
               </ThemedView>
             )}
           </ThemedView>
 
-          <ThemedView style={styles.testItem}>
+          <ThemedView style={[styles.testItem, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : '#f5f5f5' }]}>
             <ThemedText style={styles.testName}>Create Conversation Test</ThemedText>
             <TouchableOpacity 
               style={[styles.button, isConversationLoading && styles.buttonDisabled]} 
@@ -476,13 +488,13 @@ export default function TestsScreen() {
             </TouchableOpacity>
             
             {conversationResult && (
-              <ThemedView style={styles.resultContainer}>
+              <ThemedView style={[styles.resultContainer, { backgroundColor: backgroundColor === '#000' ? '#1d4ed8' : '#e8f5e8' }]}>
                 <ThemedText style={styles.resultText}>{conversationResult}</ThemedText>
               </ThemedView>
             )}
           </ThemedView>
 
-          <ThemedView style={styles.testItem}>
+          <ThemedView style={[styles.testItem, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : '#f5f5f5' }]}>
             <ThemedText style={styles.testName}>WebSocket Connection Test</ThemedText>
             <TouchableOpacity 
               style={[styles.button, isWebsocketLoading && styles.buttonDisabled]} 
@@ -495,7 +507,7 @@ export default function TestsScreen() {
             </TouchableOpacity>
             
             {websocketResult && (
-              <ThemedView style={styles.resultContainer}>
+              <ThemedView style={[styles.resultContainer, { backgroundColor: backgroundColor === '#000' ? '#1d4ed8' : '#e8f5e8' }]}>
                 <ThemedText style={styles.resultText}>{websocketResult}</ThemedText>
               </ThemedView>
             )}
@@ -509,7 +521,7 @@ export default function TestsScreen() {
             )}
           </ThemedView>
 
-          <ThemedView style={styles.testItem}>
+          <ThemedView style={[styles.testItem, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : '#f5f5f5' }]}>
             <ThemedText style={styles.testName}>OpenAI Service Test</ThemedText>
             <TouchableOpacity 
               style={[styles.button, isOpenaiLoading && styles.buttonDisabled]} 
@@ -522,13 +534,13 @@ export default function TestsScreen() {
             </TouchableOpacity>
             
             {openaiResult && (
-              <ThemedView style={styles.resultContainer}>
+              <ThemedView style={[styles.resultContainer, { backgroundColor: backgroundColor === '#000' ? '#1d4ed8' : '#e8f5e8' }]}>
                 <ThemedText style={styles.resultText}>{openaiResult}</ThemedText>
               </ThemedView>
             )}
           </ThemedView>
 
-          <ThemedView style={styles.testItem}>
+          <ThemedView style={[styles.testItem, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : '#f5f5f5' }]}>
             <ThemedText style={styles.testName}>Gemini AI Service Test</ThemedText>
             <TouchableOpacity 
               style={[styles.button, isGeminiLoading && styles.buttonDisabled]} 
@@ -541,16 +553,19 @@ export default function TestsScreen() {
             </TouchableOpacity>
             
             {geminiResult && (
-              <ThemedView style={styles.resultContainer}>
+              <ThemedView style={[styles.resultContainer, { backgroundColor: backgroundColor === '#000' ? '#1d4ed8' : '#e8f5e8' }]}>
                 <ThemedText style={styles.resultText}>{geminiResult}</ThemedText>
               </ThemedView>
             )}
           </ThemedView>
 
-          <ThemedView style={styles.testItem}>
+          <ThemedView style={[styles.testItem, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : '#f5f5f5' }]}>
             <ThemedText style={styles.testName}>HealthKit Sleep Data Test</ThemedText>
             <ThemedText style={styles.infoText}>
               🍎 iOS only - Reads sleep data from Apple HealthKit
+            </ThemedText>
+            <ThemedText style={[styles.infoText, { fontSize: 12, marginTop: 8 }]}>
+              ⚠️ Requires development build (not Expo Go)
             </ThemedText>
             <TouchableOpacity 
               style={[styles.button, isHealthKitLoading && styles.buttonDisabled]} 
@@ -563,20 +578,33 @@ export default function TestsScreen() {
             </TouchableOpacity>
             
             {healthKitResult && (
-              <ThemedView style={styles.resultContainer}>
+              <ThemedView style={[styles.resultContainer, { backgroundColor: backgroundColor === '#000' ? '#1d4ed8' : '#e8f5e8' }]}>
                 <ThemedText style={styles.resultText}>{healthKitResult}</ThemedText>
               </ThemedView>
             )}
           </ThemedView>
         </ThemedView>
 
-        <ThemedView style={styles.infoSection}>
-          <ThemedText style={styles.infoText}>
-            📱 This page is only accessible via web browser at /tests
-          </ThemedText>
-          <ThemedText style={styles.infoText}>
-            🚀 Mobile apps (iOS/Android) won't show this route
-          </ThemedText>
+        <ThemedView style={[styles.infoSection, { backgroundColor: backgroundColor === '#000' ? '#2c2c2e' : '#f0f0f0' }]}>
+          {Platform.OS === 'web' ? (
+            <>
+              <ThemedText style={styles.infoText}>
+                📱 Access this page directly at /tests
+              </ThemedText>
+              <ThemedText style={styles.infoText}>
+                🍎 HealthKit tests require iOS device for real data
+              </ThemedText>
+            </>
+          ) : (
+            <>
+              <ThemedText style={styles.infoText}>
+                🧪 Mobile Test Suite - Perfect for HealthKit testing!
+              </ThemedText>
+              <ThemedText style={styles.infoText}>
+                🍎 iOS HealthKit integration ready for real device testing
+              </ThemedText>
+            </>
+          )}
         </ThemedView>
       </ScrollView>
     </ThemedView>
@@ -611,7 +639,6 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   testItem: {
-    backgroundColor: '#f5f5f5',
     padding: 20,
     borderRadius: 12,
     marginBottom: 16,
@@ -637,7 +664,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   resultContainer: {
-    backgroundColor: '#e8f5e8',
     padding: 12,
     borderRadius: 8,
     alignItems: 'center',
@@ -647,7 +673,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   infoSection: {
-    backgroundColor: '#f0f0f0', 
     padding: 16,
     borderRadius: 8,
     marginTop: 20,

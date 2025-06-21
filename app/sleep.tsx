@@ -1,5 +1,5 @@
 import { StyleSheet, ScrollView, TouchableOpacity, Dimensions } from 'react-native';
-import { Text, View } from '@/components/Themed';
+import { Text, View, useThemeColor } from '@/components/Themed';
 import { FontAwesome } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 
@@ -29,6 +29,7 @@ const targetHours = 7;
 
 export default function SleepScreen() {
   const router = useRouter();
+  const backgroundColor = useThemeColor({}, 'background');
   const currentSleep = mockSleepData[0];
   const hours = Math.floor(currentSleep.duration);
   const minutes = Math.round((currentSleep.duration - hours) * 60);
@@ -44,7 +45,7 @@ export default function SleepScreen() {
         <Text style={styles.headerTitle}>Sleep Tracking</Text>
       </View>
 
-      <View style={styles.mainCard}>
+      <View style={[styles.mainCard, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : 'white' }]}>
         <View style={styles.durationSection}>
           <Text style={styles.durationText}>{hours} h {minutes} m</Text>
           <View style={[styles.targetBadge, vsTarget >= 0 ? styles.targetPositive : styles.targetNegative]}>
@@ -81,7 +82,10 @@ export default function SleepScreen() {
           {mockSleepData.slice(0, 4).map((entry) => (
             <TouchableOpacity
               key={entry.id}
-              style={[styles.sleepEntry, entry.isSelected && styles.selectedEntry]}
+              style={[
+                styles.sleepEntry, 
+                entry.isSelected && [styles.selectedEntry, { backgroundColor: backgroundColor === '#000' ? '#2c2c2e' : '#E3F2FD' }]
+              ]}
             >
               <View style={styles.entryLeft}>
                 {entry.isSelected && <FontAwesome name="calendar" size={16} color="#5B9BD5" style={styles.calendarIcon} />}
@@ -123,7 +127,6 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   mainCard: {
-    backgroundColor: 'white',
     margin: 20,
     borderRadius: 20,
     padding: 20,
@@ -222,7 +225,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   selectedEntry: {
-    backgroundColor: '#E3F2FD',
+    // backgroundColor handled dynamically
   },
   entryLeft: {
     flexDirection: 'row',

@@ -22,9 +22,8 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: Colors[colorScheme ?? 'light'].tint,
-        // Disable the static render of the header on web
-        // to prevent a hydration error in React Navigation v6.
-        headerShown: useClientOnlyValue(false, true),
+        // Disable headers to prevent double navigation bars
+        headerShown: false,
       }}>
       <Tabs.Screen
         name="chat"
@@ -38,6 +37,13 @@ export default function TabLayout() {
         options={{
           title: 'Pillars',
           tabBarIcon: ({ color }) => <TabBarIcon name="th-large" color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="tests"
+        options={{
+          title: 'Tests',
+          tabBarIcon: ({ color }) => <TabBarIcon name="flask" color={color} />,
         }}
       />
       <Tabs.Screen

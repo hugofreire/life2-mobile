@@ -1,5 +1,5 @@
 import { StyleSheet, ScrollView, TouchableOpacity, View as RNView } from 'react-native';
-import { Text, View } from '@/components/Themed';
+import { Text, View, useThemeColor } from '@/components/Themed';
 import { FontAwesome } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -58,6 +58,7 @@ const mockSupplementData: TimeSection[] = [
 
 export default function BioOptimizationScreen() {
   const router = useRouter();
+  const backgroundColor = useThemeColor({}, 'background');
   const [sections, setSections] = useState<TimeSection[]>(mockSupplementData);
 
   const toggleSupplement = (sectionId: string, supplementId: string) => {
@@ -113,7 +114,7 @@ export default function BioOptimizationScreen() {
 
       <View style={styles.sectionsContainer}>
         {sections.map((section) => (
-          <View key={section.id} style={styles.timeSection}>
+          <View key={section.id} style={[styles.timeSection, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : 'white' }]}>
             <View style={styles.sectionHeader}>
               <View style={styles.sectionTitleContainer}>
                 <FontAwesome 
@@ -131,7 +132,7 @@ export default function BioOptimizationScreen() {
               {section.supplements.map((supplement) => (
                 <TouchableOpacity
                   key={supplement.id}
-                  style={styles.supplementItem}
+                  style={[styles.supplementItem, { backgroundColor: backgroundColor === '#000' ? '#2c2c2e' : '#f8f9fa' }]}
                   onPress={() => toggleSupplement(section.id, supplement.id)}
                   activeOpacity={0.7}
                 >
@@ -206,7 +207,6 @@ const styles = StyleSheet.create({
     paddingTop: 20,
   },
   timeSection: {
-    backgroundColor: 'white',
     borderRadius: 16,
     padding: 20,
     marginBottom: 20,
@@ -248,7 +248,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 12,
     paddingHorizontal: 16,
-    backgroundColor: '#f8f9fa',
     borderRadius: 12,
   },
   supplementInfo: {
