@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Message, ChatStreamEvent } from '@/types/chat';
 import { ChatService, ConnectionState, getChatService } from '@/services/chatService';
 import { getMessageQueue } from '@/utils/messageQueue';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export interface UseChatOptions {
   conversationId?: string;
@@ -33,7 +34,7 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     conversationId: initialConversationId,
     autoConnect = true,
     websocketUrl = 'http://localhost:3001',
-    authToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiIxNGNhZDQ4Yy1lNzFjLTRiZDktYTQ5ZC0xZjBlMTc4YjU1YjQiLCJlbWFpbCI6InRlc3RAZXhhbXBsZS5jb20iLCJpYXQiOjE3NTA0NTkxMjMsImV4cCI6MTc1MDQ2MDAyMywiYXVkIjoibGlmZTItYXBwIiwiaXNzIjoibGlmZTItYXBpIn0.lpS1ljsomknRDPSMiA90mhBUuZUjsxLTI19m0a_KtW0',
+    authToken: providedAuthToken,
   } = options;
 
   // State
@@ -45,17 +46,43 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
   const [currentConversation, setCurrentConversation] = useState<string | null>(
     initialConversationId || null
   );
+  const [authToken, setAuthToken] = useState<string | null>(providedAuthToken || null);
 
   // Refs
   const chatServiceRef = useRef<ChatService | null>(null);
   const messageQueueRef = useRef(getMessageQueue());
 
+  // Load auth token from AsyncStorage
+  useEffect(() => {
+    const loadAuthToken = async () => {
+      try {
+        const storedToken = await AsyncStorage.getItem('authToken');
+        if (storedToken && !providedAuthToken) {
+          setAuthToken(storedToken);
+        }
+      } catch (error) {
+        console.error('Failed to load auth token:', error);
+      }
+    };
+    loadAuthToken();
+  }, [providedAuthToken]);
+
   // Derived state
   const isConnected = connectionState === 'connected';
+  
+  // Debug: Log connection state changes
+  useEffect(() => {
+    console.log('🔄 useChat connectionState changed:', {
+      connectionState,
+      isConnected,
+      hasAuthToken: !!authToken,
+      hasChatService: !!chatServiceRef.current
+    });
+  }, [connectionState, isConnected, authToken]);
 
   // Initialize chat service
   useEffect(() => {
-    if (!chatServiceRef.current) {
+    if (!chatServiceRef.current && authToken) {
       chatServiceRef.current = getChatService({
         websocketUrl,
         authToken,
@@ -66,6 +93,9 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
       chatServiceRef.current.onMessage(handleNewMessage);
       chatServiceRef.current.onStreamingEvent(handleStreamEvent);
       chatServiceRef.current.onErrorOccurred(handleError);
+
+      // Connect MessageQueue to ChatService
+      messageQueueRef.current.setChatService(chatServiceRef.current);
     }
   }, [websocketUrl, authToken]);
 
@@ -76,12 +106,45 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     }
   }, [autoConnect]);
 
-  // Use fixed conversation ID for testing (should be created via API first)
+  // Auto-create conversation when user has auth token but no conversation
   useEffect(() => {
-    if (!currentConversation) {
-      setCurrentConversation('9577de07-8876-49b3-a3df-cad80c6bfb98'); // Real conversation ID from backend
-    }
-  }, [currentConversation]);
+    const createDefaultConversation = async () => {
+      if (!currentConversation && authToken) {
+        try {
+          console.log('🚀 Creating default conversation for authenticated user');
+          
+          const apiUrl = websocketUrl.replace(/^ws/, 'http'); // Convert ws://localhost:3001 to http://localhost:3001
+          const response = await fetch(`${apiUrl}/api/chat/conversations`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${authToken}`,
+            },
+            body: JSON.stringify({
+              title: 'General Chat'
+            }),
+          });
+
+          if (response.ok) {
+            const data = await response.json();
+            const newConversationId = data.data.id;
+            console.log('✅ Default conversation created:', newConversationId);
+            setCurrentConversation(newConversationId);
+          } else {
+            console.error('❌ Failed to create default conversation:', response.status);
+            // Fallback to a temporary conversation ID
+            setCurrentConversation(generateConversationId());
+          }
+        } catch (error) {
+          console.error('❌ Error creating default conversation:', error);
+          // Fallback to a temporary conversation ID
+          setCurrentConversation(generateConversationId());
+        }
+      }
+    };
+
+    createDefaultConversation();
+  }, [authToken, currentConversation, websocketUrl]);
 
   // Event handlers
   const handleNewMessage = useCallback((message: Message) => {
@@ -142,6 +205,8 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
   const disconnect = useCallback((): void => {
     if (chatServiceRef.current) {
       chatServiceRef.current.disconnect();
+      // Disconnect MessageQueue from ChatService
+      messageQueueRef.current.setChatService(null);
     }
   }, []);
 
@@ -161,10 +226,23 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     setIsLoading(true);
 
     try {
+      console.log('📤 sendMessage called:', {
+        isConnected,
+        connectionState,
+        hasService: !!chatServiceRef.current,
+        messageText: messageText.substring(0, 30) + '...',
+        currentConversation
+      });
+      
       if (isConnected && chatServiceRef.current) {
+        console.log('✅ Sending via WebSocket');
         // Send via WebSocket if connected
         await chatServiceRef.current.sendMessage(messageText, currentConversation);
       } else {
+        console.log('❌ Not connected, using message queue:', {
+          isConnected,
+          hasService: !!chatServiceRef.current
+        });
         // Queue message if not connected
         messageQueueRef.current.enqueue(messageText, currentConversation);
         
@@ -205,6 +283,8 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     return () => {
       if (chatServiceRef.current) {
         chatServiceRef.current.disconnect();
+        // Disconnect MessageQueue from ChatService
+        messageQueueRef.current.setChatService(null);
       }
     };
   }, []);

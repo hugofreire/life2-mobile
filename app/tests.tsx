@@ -1,14 +1,25 @@
 import { StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
 import { useState } from 'react';
 import { Text as ThemedText, View as ThemedView } from '@/components/Themed';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { io } from 'socket.io-client';
 
 export default function TestsScreen() {
   const [sanityResult, setSanityResult] = useState<string | null>(null);
   const [databaseResult, setDatabaseResult] = useState<string | null>(null);
   const [authResult, setAuthResult] = useState<string | null>(null);
+  const [websocketResult, setWebsocketResult] = useState<string | null>(null);
+  const [openaiResult, setOpenaiResult] = useState<string | null>(null);
+  const [conversationResult, setConversationResult] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isDatabaseLoading, setIsDatabaseLoading] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(false);
+  const [isWebsocketLoading, setIsWebsocketLoading] = useState(false);
+  const [isOpenaiLoading, setIsOpenaiLoading] = useState(false);
+  const [isConversationLoading, setIsConversationLoading] = useState(false);
+  
+  // Store the created conversation ID for other tests
+  const [conversationId, setConversationId] = useState<string | null>(null);
 
   const runSanityTest = async () => {
     setIsLoading(true);
@@ -111,6 +122,8 @@ export default function TestsScreen() {
       });
 
       if (meResponse.ok) {
+        // Save the token for WebSocket connections
+        await AsyncStorage.setItem('authToken', accessToken);
         setAuthResult('Auth Complete ✅ (Register → Login → Protected Route)');
       } else {
         setAuthResult('Protected Route Failed ❌');
@@ -121,6 +134,164 @@ export default function TestsScreen() {
       setAuthResult('Error ❌ (Connection failed)');
     } finally {
       setIsAuthLoading(false);
+    }
+  };
+
+  const runWebSocketTest = async () => {
+    setIsWebsocketLoading(true);
+    setWebsocketResult(null);
+    
+    try {
+      // Get auth token first
+      const token = await AsyncStorage.getItem('authToken');
+      if (!token) {
+        setWebsocketResult('Auth Required ❌ (Run Auth Test first)');
+        return;
+      }
+
+      const socketUrl = Platform.OS === 'web' ? 'http://localhost:3001' : 'http://10.0.2.2:3001';
+      
+      // Test Socket.IO connection
+      const socket = io(socketUrl, {
+        auth: { token },
+        transports: ['websocket', 'polling']
+      });
+
+      let connectionResult = '';
+      let connectedReceived = false;
+      let messageReceived = false;
+
+      const testPromise = new Promise<string>((resolve) => {
+        const timeout = setTimeout(() => {
+          socket.disconnect();
+          resolve('Timeout ❌ (No response after 10s)');
+        }, 10000);
+
+        socket.on('connect', () => {
+          console.log('📡 Socket.IO connected');
+          connectionResult += 'Connected → ';
+        });
+
+        socket.on('connected', (data) => {
+          console.log('📨 Connected event:', data);
+          connectedReceived = true;
+          connectionResult += 'Authenticated → ';
+          
+          // Send test message using stream-message event (use created conversation or fallback)
+          const testConversationId = conversationId || 'test-conversation';
+          socket.emit('stream-message', {
+            message: 'Socket.IO test message',
+            conversationId: testConversationId
+          });
+        });
+
+        socket.on('chat-stream', (data) => {
+          console.log('📨 Chat stream:', data);
+          if (data.type === 'token' || data.type === 'complete') {
+            messageReceived = true;
+            connectionResult += 'Message Exchange ✅';
+            clearTimeout(timeout);
+            socket.disconnect();
+            resolve(connectionResult);
+          }
+        });
+
+        socket.on('connect_error', (error) => {
+          console.error('📡 Socket.IO connect error:', error);
+          clearTimeout(timeout);
+          resolve('Connection Error ❌');
+        });
+
+        socket.on('disconnect', (reason) => {
+          console.log('📡 Socket.IO disconnected:', reason);
+          clearTimeout(timeout);
+          if (!connectedReceived) {
+            resolve('Connection Failed ❌ (Auth failed)');
+          } else if (connectedReceived && !messageReceived) {
+            resolve(connectionResult + 'No Message Response ⚠️');
+          }
+        });
+
+        socket.on('error', (error) => {
+          console.error('📡 Socket.IO error:', error);
+          clearTimeout(timeout);
+          resolve(`Error ❌ (${error.message || 'Unknown error'})`);
+        });
+      });
+
+      const result = await testPromise;
+      setWebsocketResult(result);
+
+    } catch (error) {
+      console.error('Socket.IO test error:', error);
+      setWebsocketResult('Error ❌ (Test failed)');
+    } finally {
+      setIsWebsocketLoading(false);
+    }
+  };
+
+  const runConversationTest = async () => {
+    setIsConversationLoading(true);
+    setConversationResult(null);
+    
+    try {
+      // Get auth token first
+      const token = await AsyncStorage.getItem('authToken');
+      if (!token) {
+        setConversationResult('Auth Required ❌ (Run Auth Test first)');
+        return;
+      }
+
+      const apiUrl = Platform.OS === 'web' ? 'http://localhost:3001' : 'http://10.0.2.2:3001';
+      
+      // Create a new conversation
+      const response = await fetch(`${apiUrl}/api/chat/conversations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          title: 'Test Conversation for WebSocket'
+        }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        const newConversationId = data.data.id;
+        setConversationId(newConversationId);
+        setConversationResult(`Conversation Created ✅ (ID: ${newConversationId.substring(0, 8)}...)`);
+      } else {
+        const errorData = await response.json();
+        setConversationResult(`Failed ❌ (${errorData.error || 'Unknown error'})`);
+      }
+    } catch (error) {
+      console.error('Conversation test error:', error);
+      setConversationResult('Error ❌ (Connection failed)');
+    } finally {
+      setIsConversationLoading(false);
+    }
+  };
+
+  const runOpenAITest = async () => {
+    setIsOpenaiLoading(true);
+    setOpenaiResult(null);
+    
+    try {
+      const apiUrl = Platform.OS === 'web' ? 'http://localhost:3001' : 'http://10.0.2.2:3001';
+      const response = await fetch(`${apiUrl}/health/openai`);
+      const data = await response.json();
+      
+      if (response.ok && data.success) {
+        setOpenaiResult(`OpenAI Connected ✅ (${data.test.responseLength} chars response)`);
+      } else {
+        setOpenaiResult(`OpenAI Failed ❌ (${data.error || 'Unknown error'})`);
+      }
+    } catch (error) {
+      console.error('OpenAI test error:', error);
+      setOpenaiResult('Error ❌ (Connection failed)');
+    } finally {
+      setIsOpenaiLoading(false);
     }
   };
 
@@ -186,6 +357,71 @@ export default function TestsScreen() {
             {authResult && (
               <ThemedView style={styles.resultContainer}>
                 <ThemedText style={styles.resultText}>{authResult}</ThemedText>
+              </ThemedView>
+            )}
+          </ThemedView>
+
+          <ThemedView style={styles.testItem}>
+            <ThemedText style={styles.testName}>Create Conversation Test</ThemedText>
+            <TouchableOpacity 
+              style={[styles.button, isConversationLoading && styles.buttonDisabled]} 
+              onPress={runConversationTest}
+              disabled={isConversationLoading}
+            >
+              <ThemedText style={styles.buttonText}>
+                {isConversationLoading ? 'Creating...' : 'Create Conversation'}
+              </ThemedText>
+            </TouchableOpacity>
+            
+            {conversationResult && (
+              <ThemedView style={styles.resultContainer}>
+                <ThemedText style={styles.resultText}>{conversationResult}</ThemedText>
+              </ThemedView>
+            )}
+          </ThemedView>
+
+          <ThemedView style={styles.testItem}>
+            <ThemedText style={styles.testName}>WebSocket Connection Test</ThemedText>
+            <TouchableOpacity 
+              style={[styles.button, isWebsocketLoading && styles.buttonDisabled]} 
+              onPress={runWebSocketTest}
+              disabled={isWebsocketLoading}
+            >
+              <ThemedText style={styles.buttonText}>
+                {isWebsocketLoading ? 'Testing...' : 'Run WebSocket Test'}
+              </ThemedText>
+            </TouchableOpacity>
+            
+            {websocketResult && (
+              <ThemedView style={styles.resultContainer}>
+                <ThemedText style={styles.resultText}>{websocketResult}</ThemedText>
+              </ThemedView>
+            )}
+            
+            {conversationId && (
+              <ThemedView style={[styles.resultContainer, { backgroundColor: '#e0f7fa', marginTop: 8 }]}>
+                <ThemedText style={[styles.resultText, { fontSize: 14 }]}>
+                  💡 Using conversation: {conversationId.substring(0, 8)}...
+                </ThemedText>
+              </ThemedView>
+            )}
+          </ThemedView>
+
+          <ThemedView style={styles.testItem}>
+            <ThemedText style={styles.testName}>OpenAI Service Test</ThemedText>
+            <TouchableOpacity 
+              style={[styles.button, isOpenaiLoading && styles.buttonDisabled]} 
+              onPress={runOpenAITest}
+              disabled={isOpenaiLoading}
+            >
+              <ThemedText style={styles.buttonText}>
+                {isOpenaiLoading ? 'Testing...' : 'Run OpenAI Test'}
+              </ThemedText>
+            </TouchableOpacity>
+            
+            {openaiResult && (
+              <ThemedView style={styles.resultContainer}>
+                <ThemedText style={styles.resultText}>{openaiResult}</ThemedText>
               </ThemedView>
             )}
           </ThemedView>

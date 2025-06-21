@@ -1,4 +1,5 @@
 import { Message } from '@/types/chat';
+import { ChatService } from '@/services/chatService';
 
 export interface QueuedMessage {
   id: string;
@@ -13,10 +14,16 @@ export class MessageQueue {
   private isProcessing = false;
   private maxRetries = 3;
   private retryDelay = 2000; // 2 seconds
+  private chatService: ChatService | null = null;
 
   constructor() {
     // Load persisted queue from storage if needed
     this.loadQueueFromStorage();
+  }
+
+  // Set the ChatService instance for sending messages
+  setChatService(chatService: ChatService | null): void {
+    this.chatService = chatService;
   }
 
   // Add message to queue
@@ -101,19 +108,19 @@ export class MessageQueue {
   }
 
   private async sendMessage(queuedMessage: QueuedMessage): Promise<void> {
-    // This would integrate with ChatService to send the message
-    // For now, we'll simulate the send operation
-    return new Promise((resolve, reject) => {
-      // Simulate network call
-      setTimeout(() => {
-        // Simulate random success/failure for testing
-        if (Math.random() > 0.1) { // 90% success rate
-          resolve();
-        } else {
-          reject(new Error('Simulated network error'));
-        }
-      }, 1000);
+    if (!this.chatService) {
+      throw new Error('ChatService not available - cannot send queued message');
+    }
+
+    console.log('📤 MessageQueue: Sending queued message via ChatService', {
+      messageId: queuedMessage.id,
+      conversationId: queuedMessage.conversationId,
+      messagePreview: queuedMessage.message.substring(0, 30) + '...',
+      retryCount: queuedMessage.retryCount
     });
+
+    // Send message via ChatService
+    await this.chatService.sendMessage(queuedMessage.message, queuedMessage.conversationId);
   }
 
   private delay(ms: number): Promise<void> {
