@@ -20,6 +20,8 @@
       "usesNonExemptEncryption": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
+        "NSHealthShareUsageDescription": "This app reads sleep data from HealthKit to provide personalized health insights and tracking.",
+        "NSHealthUpdateUsageDescription": "This app writes sleep data to HealthKit to help you track your sleep patterns.",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true,
           "NSExceptionDomains": {
@@ -52,7 +54,8 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
-      "expo-router"
+      "expo-router",
+      "expo-health-kit"
     ],
     "experiments": {
       "typedRoutes": true

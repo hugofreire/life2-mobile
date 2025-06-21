@@ -4,6 +4,16 @@ import { Text as ThemedText, View as ThemedView } from '@/components/Themed';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { io } from 'socket.io-client';
 
+// Conditional import for HealthKit (iOS only)
+let HealthKit: any = null;
+if (Platform.OS === 'ios') {
+  try {
+    HealthKit = require('expo-health-kit');
+  } catch (error) {
+    console.warn('HealthKit not available:', error);
+  }
+}
+
 export default function TestsScreen() {
   const [sanityResult, setSanityResult] = useState<string | null>(null);
   const [databaseResult, setDatabaseResult] = useState<string | null>(null);
@@ -11,6 +21,7 @@ export default function TestsScreen() {
   const [websocketResult, setWebsocketResult] = useState<string | null>(null);
   const [openaiResult, setOpenaiResult] = useState<string | null>(null);
   const [geminiResult, setGeminiResult] = useState<string | null>(null);
+  const [healthKitResult, setHealthKitResult] = useState<string | null>(null);
   const [conversationResult, setConversationResult] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isDatabaseLoading, setIsDatabaseLoading] = useState(false);
@@ -18,6 +29,7 @@ export default function TestsScreen() {
   const [isWebsocketLoading, setIsWebsocketLoading] = useState(false);
   const [isOpenaiLoading, setIsOpenaiLoading] = useState(false);
   const [isGeminiLoading, setIsGeminiLoading] = useState(false);
+  const [isHealthKitLoading, setIsHealthKitLoading] = useState(false);
   const [isConversationLoading, setIsConversationLoading] = useState(false);
   
   // Store the created conversation ID for other tests
@@ -319,6 +331,72 @@ export default function TestsScreen() {
     }
   };
 
+  const runHealthKitTest = async () => {
+    setIsHealthKitLoading(true);
+    setHealthKitResult(null);
+    
+    try {
+      // Check if HealthKit is available (iOS only)
+      if (Platform.OS !== 'ios') {
+        setHealthKitResult('HealthKit iOS Only ⚠️ (Android/Web not supported)');
+        return;
+      }
+
+      if (!HealthKit) {
+        setHealthKitResult('HealthKit Module Not Found ❌ (Package not loaded)');
+        return;
+      }
+
+      // Check if HealthKit is available on this device
+      const isAvailable = await HealthKit.isHealthKitAvailableAsync();
+      if (!isAvailable) {
+        setHealthKitResult('HealthKit Not Available ❌ (Device not supported)');
+        return;
+      }
+
+      // Request permissions for sleep data
+      const permissions = {
+        read: [HealthKit.HealthKitCategoryTypeIdentifier.sleepAnalysis],
+        write: [] // We're only reading for this test
+      };
+
+      const { granted } = await HealthKit.requestAuthorizationAsync(permissions);
+      if (!granted) {
+        setHealthKitResult('Permission Denied ❌ (User denied access)');
+        return;
+      }
+
+      // Query sleep data from the last 7 days
+      const endDate = new Date();
+      const startDate = new Date();
+      startDate.setDate(endDate.getDate() - 7);
+
+      const sleepSamples = await HealthKit.queryCategorySamplesAsync({
+        sampleType: HealthKit.HealthKitCategoryTypeIdentifier.sleepAnalysis,
+        startDate: startDate.toISOString(),
+        endDate: endDate.toISOString(),
+        limit: 10,
+        ascending: false
+      });
+
+      if (sleepSamples && sleepSamples.length > 0) {
+        const totalSamples = sleepSamples.length;
+        const latestSample = sleepSamples[0];
+        const duration = new Date(latestSample.endDate).getTime() - new Date(latestSample.startDate).getTime();
+        const hours = Math.round(duration / (1000 * 60 * 60) * 10) / 10;
+        
+        setHealthKitResult(`HealthKit Sleep Data ✅ (${totalSamples} samples, latest: ${hours}h)`);
+      } else {
+        setHealthKitResult('HealthKit Connected ✅ (No sleep data found in last 7 days)');
+      }
+    } catch (error) {
+      console.error('HealthKit test error:', error);
+      setHealthKitResult(`HealthKit Error ❌ (${error.message || 'Unknown error'})`);
+    } finally {
+      setIsHealthKitLoading(false);
+    }
+  };
+
   return (
     <ThemedView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -465,6 +543,28 @@ export default function TestsScreen() {
             {geminiResult && (
               <ThemedView style={styles.resultContainer}>
                 <ThemedText style={styles.resultText}>{geminiResult}</ThemedText>
+              </ThemedView>
+            )}
+          </ThemedView>
+
+          <ThemedView style={styles.testItem}>
+            <ThemedText style={styles.testName}>HealthKit Sleep Data Test</ThemedText>
+            <ThemedText style={styles.infoText}>
+              🍎 iOS only - Reads sleep data from Apple HealthKit
+            </ThemedText>
+            <TouchableOpacity 
+              style={[styles.button, isHealthKitLoading && styles.buttonDisabled]} 
+              onPress={runHealthKitTest}
+              disabled={isHealthKitLoading}
+            >
+              <ThemedText style={styles.buttonText}>
+                {isHealthKitLoading ? 'Testing...' : 'Run HealthKit Test'}
+              </ThemedText>
+            </TouchableOpacity>
+            
+            {healthKitResult && (
+              <ThemedView style={styles.resultContainer}>
+                <ThemedText style={styles.resultText}>{healthKitResult}</ThemedText>
               </ThemedView>
             )}
           </ThemedView>
