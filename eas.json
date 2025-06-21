@@ -13,9 +13,47 @@
         "simulator": true
       }
     },
-    "production": {}
+    "production": {
+      "ios": {
+        "distribution": "store",
+        "autoIncrement": "buildNumber"
+      },
+      "android": {
+        "distribution": "store",
+        "autoIncrement": "versionCode"
+      }
+    },
+    "production-internal": {
+      "extends": "production",
+      "distribution": "internal",
+      "ios": {
+        "distribution": "internal",
+        "autoIncrement": "buildNumber"
+      }
+    },
+    "standalone-dev": {
+      "distribution": "internal",
+      "ios": {
+        "distribution": "internal",
+        "autoIncrement": "buildNumber",
+        "simulator": false
+      },
+      "android": {
+        "distribution": "internal",
+        "autoIncrement": "versionCode"
+      },
+      "env": {
+        "NODE_ENV": "development"
+      }
+    }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "appleId": "your-apple-id@email.com",
+        "ascAppId": "your-app-store-connect-app-id",
+        "appleTeamId": "your-apple-team-id"
+      }
+    }
   }
 }
