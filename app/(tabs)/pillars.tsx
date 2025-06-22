@@ -26,6 +26,8 @@ export default function PillarsScreen() {
   const handlePillarPress = (pillar: Pillar) => {
     if (pillar.route === '/sleep') {
       router.push('/sleep');
+    } else if (pillar.route === '/exercise') {
+      router.push('/exercise');
     } else if (pillar.route === '/bio-optimization') {
       router.push('/bio-optimization');
     } else if (pillar.isPremium) {
