@@ -1,18 +1,11 @@
-import { StyleSheet, ScrollView, TouchableOpacity, Dimensions } from 'react-native';
+import { StyleSheet, ScrollView, TouchableOpacity, Dimensions, Platform, Alert } from 'react-native';
 import { Text, View, useThemeColor } from '@/components/Themed';
 import { FontAwesome } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useHealthKit, SleepEntry } from '@/hooks/useHealthKit';
+import { useEffect, useState } from 'react';
 
 const { width } = Dimensions.get('window');
 
-interface SleepEntry {
-  id: string;
-  date: string;
-  bedtime: string;
-  wakeTime: string;
-  duration: number;
-  isSelected?: boolean;
-}
 
 const mockSleepData: SleepEntry[] = [
   { id: '1', date: 'Tue 17 Jun', bedtime: '23:14', wakeTime: '06:46', duration: 7.53, isSelected: true },
@@ -24,28 +17,89 @@ const mockSleepData: SleepEntry[] = [
   { id: '7', date: 'Wed 11 Jun', bedtime: '23:30', wakeTime: '07:00', duration: 7.5 },
 ];
 
-const chartData = [7.5, 6.33, 6.5, 7.4, 7.73, 7.52, 7.53];
 const targetHours = 7;
 
 export default function SleepScreen() {
-  const router = useRouter();
   const backgroundColor = useThemeColor({}, 'background');
-  const currentSleep = mockSleepData[0];
+  const { isAvailable, isAuthorized, sleepData, loading, error, requestPermissions, fetchSleepData } = useHealthKit();
+  const [displayData, setDisplayData] = useState<SleepEntry[]>(mockSleepData);
+  const [showPermissionPrompt, setShowPermissionPrompt] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS === 'ios' && isAvailable) {
+      if (isAuthorized) {
+        fetchSleepData().then(data => {
+          if (data.length > 0) {
+            setDisplayData(data);
+          }
+        });
+      } else {
+        setShowPermissionPrompt(true);
+      }
+    }
+  }, [isAvailable, isAuthorized]);
+
+  useEffect(() => {
+    if (sleepData.length > 0) {
+      setDisplayData(sleepData);
+    }
+  }, [sleepData]);
+
+  const handleRequestPermissions = async () => {
+    const granted = await requestPermissions();
+    if (granted) {
+      const data = await fetchSleepData();
+      if (data.length > 0) {
+        setDisplayData(data);
+      }
+      setShowPermissionPrompt(false);
+    } else {
+      Alert.alert(
+        'HealthKit Permission',
+        'Sleep data access was denied. You can enable it in Settings > Health > Data Access & Devices.',
+        [{ text: 'OK' }]
+      );
+    }
+  };
+  const currentSleep = displayData[0];
   const hours = Math.floor(currentSleep.duration);
   const minutes = Math.round((currentSleep.duration - hours) * 60);
   const vsTarget = currentSleep.duration - targetHours;
   const vsTargetMinutes = Math.round(Math.abs(vsTarget) * 60);
+  
+  // Generate chart data from current display data
+  const chartData = displayData.slice(0, 7).reverse().map(entry => entry.duration);
 
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <FontAwesome name="arrow-left" size={24} color="#333" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Sleep Tracking</Text>
-      </View>
+    <ScrollView style={[styles.container, { backgroundColor }]}>
+      <View style={styles.content}>
+        {/* HealthKit Permission Prompt for iOS */}
+        {Platform.OS === 'ios' && isAvailable && showPermissionPrompt && (
+          <View style={styles.permissionPrompt}>
+            <Text style={styles.permissionTitle}>📱 Load Real Sleep Data</Text>
+            <Text style={styles.permissionText}>
+              Allow access to your HealthKit sleep data to see your actual sleep patterns
+            </Text>
+            <TouchableOpacity style={styles.permissionButton} onPress={handleRequestPermissions}>
+              <Text style={styles.permissionButtonText}>Enable HealthKit</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
-      <View style={[styles.mainCard, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : 'white' }]}>
+        {/* Data Source Indicator */}
+        {Platform.OS === 'ios' && isAvailable && (
+          <View style={styles.dataSourceIndicator}>
+            <FontAwesome 
+              name={isAuthorized ? "heart" : "database"} 
+              size={12} 
+              color={isAuthorized ? "#FF6B6B" : "#666"} 
+            />
+            <Text style={styles.dataSourceText}>
+              {isAuthorized ? "HealthKit Data" : "Sample Data"}
+            </Text>
+            {loading && <Text style={styles.loadingText}> Loading...</Text>}
+          </View>
+        )}
         <View style={styles.durationSection}>
           <Text style={styles.durationText}>{hours} h {minutes} m</Text>
           <View style={[styles.targetBadge, vsTarget >= 0 ? styles.targetPositive : styles.targetNegative]}>
@@ -79,7 +133,7 @@ export default function SleepScreen() {
 
         <View style={styles.sleepLogSection}>
           <Text style={styles.sectionTitle}>Sleep Log</Text>
-          {mockSleepData.slice(0, 4).map((entry) => (
+          {displayData.slice(0, 4).map((entry) => (
             <TouchableOpacity
               key={entry.id}
               style={[
@@ -108,36 +162,60 @@ export default function SleepScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
   },
-  header: {
+  content: {
+    padding: 20,
+    paddingTop: 60,
+  },
+  permissionPrompt: {
+    backgroundColor: '#E3F2FD',
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 20,
+    borderLeftWidth: 4,
+    borderLeftColor: '#5B9BD5',
+  },
+  permissionTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 8,
+  },
+  permissionText: {
+    fontSize: 14,
+    color: '#666',
+    lineHeight: 20,
+    marginBottom: 12,
+  },
+  permissionButton: {
+    backgroundColor: '#5B9BD5',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    alignSelf: 'flex-start',
+  },
+  permissionButtonText: {
+    color: 'white',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  dataSourceIndicator: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 50,
-    paddingBottom: 20,
-    backgroundColor: 'white',
+    justifyContent: 'center',
+    marginBottom: 20,
+    padding: 8,
   },
-  backButton: {
-    padding: 10,
-    marginRight: 10,
+  dataSourceText: {
+    fontSize: 12,
+    color: '#666',
+    marginLeft: 6,
+    fontWeight: '500',
   },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-  },
-  mainCard: {
-    margin: 20,
-    borderRadius: 20,
-    padding: 20,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-    elevation: 5,
+  loadingText: {
+    fontSize: 12,
+    color: '#5B9BD5',
+    fontStyle: 'italic',
   },
   durationSection: {
     alignItems: 'center',

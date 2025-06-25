@@ -7,7 +7,7 @@
     "icon": "./assets/images/icon.png",
     "scheme": "life2",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
+    "newArchEnabled": false,
     "splash": {
       "image": "./assets/images/splash-icon.png",
       "resizeMode": "contain",
@@ -16,12 +16,14 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.hugofirefreire.life2mobile",
-      "buildNumber": "3",
+      "buildNumber": "4",
       "usesNonExemptEncryption": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSHealthShareUsageDescription": "This app reads sleep data from HealthKit to provide personalized health insights and tracking.",
-        "NSHealthUpdateUsageDescription": "This app writes sleep data to HealthKit to help you track your sleep patterns.",
+        "NSLocationWhenInUseUsageDescription": "This app uses location to provide location-based fitness tracking and recommendations.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "This app uses location to provide location-based fitness tracking and recommendations.",
+        "NSMotionUsageDescription": "This app uses motion sensors to track your fitness activities and workouts.",
+        "NSFaceIDUsageDescription": "Use Face ID to securely access your health and fitness data.",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true,
           "NSExceptionDomains": {
@@ -55,7 +57,16 @@
     },
     "plugins": [
       "expo-router",
-      "expo-health-kit"
+      "expo-notifications",
+      [
+        "react-native-health",
+        {
+          "isHealthSharePermissionRequired": true,
+          "isHealthUpdatePermissionRequired": false,
+          "healthSharePermission": "This app reads sleep data from HealthKit to provide personalized health insights and tracking.",
+          "healthUpdatePermission": "This app writes sleep data to HealthKit to help you track your sleep patterns."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
