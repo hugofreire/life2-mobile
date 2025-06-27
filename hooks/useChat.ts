@@ -54,6 +54,7 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
   // Refs
   const chatServiceRef = useRef<ChatService | null>(null);
   const messageQueueRef = useRef(getMessageQueue());
+  const unsubscribeFunctionsRef = useRef<(() => void)[]>([]);
 
   // Load auth token from AsyncStorage
   useEffect(() => {
@@ -101,11 +102,19 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
         authToken,
       });
 
-      // Set up event listeners
-      chatServiceRef.current.onConnectionStateChanged(setConnectionState);
-      chatServiceRef.current.onMessage(handleNewMessage);
-      chatServiceRef.current.onStreamingEvent(handleStreamEvent);
-      chatServiceRef.current.onErrorOccurred(handleError);
+      // Set up event listeners and store unsubscribe functions
+      const unsubscribeConnState = chatServiceRef.current.onConnectionStateChanged(setConnectionState);
+      const unsubscribeMessage = chatServiceRef.current.onMessage(handleNewMessage);
+      const unsubscribeStream = chatServiceRef.current.onStreamingEvent(handleStreamEvent);
+      const unsubscribeError = chatServiceRef.current.onErrorOccurred(handleError);
+      
+      // Store unsubscribe functions for cleanup
+      unsubscribeFunctionsRef.current = [
+        unsubscribeConnState,
+        unsubscribeMessage,
+        unsubscribeStream,
+        unsubscribeError
+      ];
 
       // Connect MessageQueue to ChatService
       messageQueueRef.current.setChatService(chatServiceRef.current);
@@ -240,6 +249,13 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
       return;
     }
     
+    // Clear streaming state immediately when final message arrives to prevent double rendering
+    if (message.role === 'assistant') {
+      setIsStreaming(false);
+      setStreamingMessage('');
+      setIsLoading(false);
+    }
+    
     setMessages(prev => {
       // Avoid duplicates
       const exists = prev.some(m => m.id === message.id);
@@ -251,10 +267,6 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
       console.log('✅ Adding new message to chat, total messages will be:', prev.length + 1);
       return [...prev, message];
     });
-    
-    setIsStreaming(false);
-    setStreamingMessage('');
-    setIsLoading(false);
   }, [currentConversation]);
 
   const handleStreamEvent = useCallback((event: ChatStreamEvent) => {
@@ -491,6 +503,17 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
   // Cleanup on unmount
   useEffect(() => {
     return () => {
+      // Unsubscribe from all event listeners first
+      unsubscribeFunctionsRef.current.forEach(unsubscribe => {
+        try {
+          unsubscribe();
+        } catch (error) {
+          console.error('Error unsubscribing from chat service:', error);
+        }
+      });
+      unsubscribeFunctionsRef.current = [];
+      
+      // Then disconnect the service
       if (chatServiceRef.current) {
         chatServiceRef.current.disconnect();
         // Disconnect MessageQueue from ChatService

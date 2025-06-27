@@ -17,11 +17,11 @@ export class ChatService {
   private reconnectAttempts = 0;
   private reconnectTimeout: NodeJS.Timeout | null = null;
   
-  // Event listeners
-  private onConnectionStateChange: ((state: ConnectionState) => void) | null = null;
-  private onMessageReceived: ((message: Message) => void) | null = null;
-  private onStreamEvent: ((event: ChatStreamEvent) => void) | null = null;
-  private onError: ((error: string) => void) | null = null;
+  // Event listeners - now supporting multiple listeners
+  private onConnectionStateChangeListeners: ((state: ConnectionState) => void)[] = [];
+  private onMessageReceivedListeners: ((message: Message) => void)[] = [];
+  private onStreamEventListeners: ((event: ChatStreamEvent) => void)[] = [];
+  private onErrorListeners: ((error: string) => void)[] = [];
 
   constructor(config: ChatServiceConfig) {
     this.config = {
@@ -85,7 +85,7 @@ export class ChatService {
     }
   }
 
-  sendMessage(message: string, conversationId: string): Promise<void> {
+  sendMessage(message: string, conversationId: string, images?: Array<{base64: string, mimeType: string}>): Promise<void> {
     return new Promise((resolve, reject) => {
       if (this.connectionState !== 'connected') {
         reject(new Error('Socket not connected'));
@@ -98,11 +98,34 @@ export class ChatService {
           this.joinConversation(conversationId);
           
           // Send real message to backend using correct event name
-          console.log('📤 Sending stream-message to backend:', { message, conversationId });
-          this.socket.emit('stream-message', {
+          const imageInfo = images && images.length > 0 ? 
+            { count: images.length, totalSize: images.reduce((sum, img) => sum + img.base64.length, 0) } : 
+            { count: 0, totalSize: 0 };
+          
+          console.log('📤 Sending stream-message to backend:', { 
+            message: message.substring(0, 50) + '...', 
+            conversationId, 
+            hasImages: !!images,
+            imageInfo
+          });
+          
+          const payload: any = {
             message,
             conversationId,
-          });
+          };
+          
+          if (images && images.length > 0) {
+            payload.images = images;
+            console.log('🖼️ Including images in payload:', {
+              imageCount: images.length,
+              firstImageSize: images[0]?.base64.length || 0,
+              firstImageType: images[0]?.mimeType || 'unknown'
+            });
+          }
+          
+          console.log('🚀 About to emit stream-message...');
+          this.socket.emit('stream-message', payload);
+          console.log('✅ stream-message emitted successfully');
           resolve();
         } else {
           // Fall back to simulation if not connected
@@ -116,21 +139,49 @@ export class ChatService {
     });
   }
 
-  // Event listener setters
-  onConnectionStateChanged(callback: (state: ConnectionState) => void): void {
-    this.onConnectionStateChange = callback;
+  // Event listener registration - now supporting multiple listeners
+  onConnectionStateChanged(callback: (state: ConnectionState) => void): () => void {
+    this.onConnectionStateChangeListeners.push(callback);
+    // Return unsubscribe function
+    return () => {
+      const index = this.onConnectionStateChangeListeners.indexOf(callback);
+      if (index > -1) {
+        this.onConnectionStateChangeListeners.splice(index, 1);
+      }
+    };
   }
 
-  onMessage(callback: (message: Message) => void): void {
-    this.onMessageReceived = callback;
+  onMessage(callback: (message: Message) => void): () => void {
+    this.onMessageReceivedListeners.push(callback);
+    // Return unsubscribe function
+    return () => {
+      const index = this.onMessageReceivedListeners.indexOf(callback);
+      if (index > -1) {
+        this.onMessageReceivedListeners.splice(index, 1);
+      }
+    };
   }
 
-  onStreamingEvent(callback: (event: ChatStreamEvent) => void): void {
-    this.onStreamEvent = callback;
+  onStreamingEvent(callback: (event: ChatStreamEvent) => void): () => void {
+    this.onStreamEventListeners.push(callback);
+    // Return unsubscribe function
+    return () => {
+      const index = this.onStreamEventListeners.indexOf(callback);
+      if (index > -1) {
+        this.onStreamEventListeners.splice(index, 1);
+      }
+    };
   }
 
-  onErrorOccurred(callback: (error: string) => void): void {
-    this.onError = callback;
+  onErrorOccurred(callback: (error: string) => void): () => void {
+    this.onErrorListeners.push(callback);
+    // Return unsubscribe function
+    return () => {
+      const index = this.onErrorListeners.indexOf(callback);
+      if (index > -1) {
+        this.onErrorListeners.splice(index, 1);
+      }
+    };
   }
 
   getConnectionState(): ConnectionState {
@@ -140,7 +191,14 @@ export class ChatService {
   // Private methods
   private setConnectionState(state: ConnectionState): void {
     this.connectionState = state;
-    this.onConnectionStateChange?.(state);
+    // Notify all connection state listeners
+    this.onConnectionStateChangeListeners.forEach(listener => {
+      try {
+        listener(state);
+      } catch (error) {
+        console.error('Error in connection state listener:', error);
+      }
+    });
   }
 
   private connectToRealBackend(resolve: () => void, reject: (error: any) => void): void {
@@ -188,11 +246,18 @@ export class ChatService {
         console.log('🌊 Chat stream event:', data);
         
         if (data.type === 'token') {
-          this.onStreamEvent?.({
-            type: 'token',
-            conversationId: data.conversationId,
-            messageId: data.messageId,
-            content: data.content,
+          // Notify all stream event listeners
+          this.onStreamEventListeners.forEach(listener => {
+            try {
+              listener({
+                type: 'token',
+                conversationId: data.conversationId,
+                messageId: data.messageId,
+                content: data.content,
+              });
+            } catch (error) {
+              console.error('Error in stream event listener:', error);
+            }
           });
         } else if (data.type === 'complete') {
           // Convert streaming complete to a final message
@@ -203,20 +268,109 @@ export class ChatService {
             role: 'assistant',
             timestamp: new Date(),
           };
-          this.onMessageReceived?.(finalMessage);
+          // Notify all message listeners
+          this.onMessageReceivedListeners.forEach(listener => {
+            try {
+              listener(finalMessage);
+            } catch (error) {
+              console.error('Error in message listener:', error);
+            }
+          });
           
-          this.onStreamEvent?.({
-            type: 'complete',
-            conversationId: data.conversationId,
-            messageId: data.messageId,
+          // Notify all stream event listeners
+          this.onStreamEventListeners.forEach(listener => {
+            try {
+              listener({
+                type: 'complete',
+                conversationId: data.conversationId,
+                messageId: data.messageId,
+              });
+            } catch (error) {
+              console.error('Error in stream event listener:', error);
+            }
           });
         } else if (data.type === 'error') {
-          this.onStreamEvent?.({
-            type: 'error',
-            conversationId: data.conversationId,
-            messageId: data.messageId,
-            error: data.error,
+          // Notify all stream event listeners
+          this.onStreamEventListeners.forEach(listener => {
+            try {
+              listener({
+                type: 'error',
+                conversationId: data.conversationId,
+                messageId: data.messageId,
+                error: data.error,
+              });
+            } catch (error) {
+              console.error('Error in stream event listener:', error);
+            }
           });
+        }
+      });
+      
+      // 🏋️‍♂️ Listen for workout-data events with comprehensive logging
+      this.socket.on('workout-data', (data) => {
+        console.log('🏋️‍♂️ WORKOUT-DATA EVENT RECEIVED:');
+        console.log('📊 Full workout-data payload:', JSON.stringify(data, null, 2));
+        
+        if (data.type === 'function_results') {
+          console.log('🎯 Function results detected:');
+          data.results?.forEach((result: any, index: number) => {
+            console.log(`📋 Result ${index + 1}:`, {
+              functionName: result.functionName,
+              success: result.result?.success,
+              dataKeys: result.result?.data ? Object.keys(result.result.data) : [],
+              dataPreview: result.result?.data
+            });
+            
+            // Log specific data types
+            if (result.functionName === 'get_workout_templates' && result.result?.data?.templates) {
+              console.log('📝 Template data:', {
+                count: result.result.data.templates.length,
+                templates: result.result.data.templates.map((t: any) => ({
+                  id: t.id,
+                  name: t.name,
+                  exerciseCount: t.exercises?.length || 0
+                }))
+              });
+            }
+            
+            if (result.functionName === 'get_workout_programs' && result.result?.data?.programs) {
+              console.log('📋 Program data:', {
+                count: result.result.data.programs.length,
+                programs: result.result.data.programs.map((p: any) => ({
+                  id: p.id,
+                  name: p.name,
+                  active: p.active,
+                  workoutCount: p.workouts?.length || 0
+                }))
+              });
+            }
+            
+            if (result.functionName === 'get_user_exercises' && result.result?.data?.exercises) {
+              console.log('💪 Exercise data:', {
+                count: result.result.data.exercises.length,
+                exercises: result.result.data.exercises.map((e: any) => ({
+                  id: e.id,
+                  name: e.name,
+                  category: e.category,
+                  muscleGroups: e.muscleGroups
+                }))
+              });
+            }
+            
+            if (result.functionName === 'get_workout_sessions' && result.result?.data?.sessions) {
+              console.log('📅 Session data:', {
+                count: result.result.data.sessions.length,
+                sessions: result.result.data.sessions.map((s: any) => ({
+                  id: s.id,
+                  date: s.date,
+                  completed: s.completed,
+                  templateName: s.template?.name || 'Unknown'
+                }))
+              });
+            }
+          });
+        } else {
+          console.log('🔄 Other workout-data type:', data.type);
         }
       });
       
@@ -274,11 +428,18 @@ export class ChatService {
     let currentText = '';
     
     // Start streaming event
-    this.onStreamEvent?.({
-      type: 'token',
-      conversationId,
-      messageId,
-      content: '',
+    // Notify all stream event listeners
+    this.onStreamEventListeners.forEach(listener => {
+      try {
+        listener({
+          type: 'token',
+          conversationId,
+          messageId,
+          content: '',
+        });
+      } catch (error) {
+        console.error('Error in stream event listener:', error);
+      }
     });
 
     // Stream words one by one
@@ -286,11 +447,18 @@ export class ChatService {
       setTimeout(() => {
         currentText += (index > 0 ? ' ' : '') + word;
         
-        this.onStreamEvent?.({
-          type: 'token',
-          conversationId,
-          messageId,
-          content: currentText,
+        // Notify all stream event listeners
+        this.onStreamEventListeners.forEach(listener => {
+          try {
+            listener({
+              type: 'token',
+              conversationId,
+              messageId,
+              content: currentText,
+            });
+          } catch (error) {
+            console.error('Error in stream event listener:', error);
+          }
         });
 
         // Complete streaming on last word
@@ -304,12 +472,26 @@ export class ChatService {
               timestamp: new Date(),
             };
 
-            this.onMessageReceived?.(completeMessage);
+            // Notify all message listeners
+            this.onMessageReceivedListeners.forEach(listener => {
+              try {
+                listener(completeMessage);
+              } catch (error) {
+                console.error('Error in message listener:', error);
+              }
+            });
             
-            this.onStreamEvent?.({
-              type: 'complete',
-              conversationId,
-              messageId,
+            // Notify all stream event listeners
+            this.onStreamEventListeners.forEach(listener => {
+              try {
+                listener({
+                  type: 'complete',
+                  conversationId,
+                  messageId,
+                });
+              } catch (error) {
+                console.error('Error in stream event listener:', error);
+              }
             });
           }, 200);
         }
