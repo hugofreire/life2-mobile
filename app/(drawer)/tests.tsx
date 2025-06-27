@@ -4,6 +4,10 @@ import { Text as ThemedText, View as ThemedView, useThemeColor } from '@/compone
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { io } from 'socket.io-client';
 import { config } from '@/config';
+import * as FileSystem from 'expo-file-system';
+import { Asset } from 'expo-asset';
+import { router } from 'expo-router';
+import FontAwesome from '@expo/vector-icons/FontAwesome';
 
 // Conditional import for HealthKit (iOS only)
 let HealthKit: any = null;
@@ -14,6 +18,18 @@ if (Platform.OS === 'ios') {
   } catch (error) {
     console.warn('HealthKit not available:', error);
     healthKitError = error.message || 'Unknown import error';
+  }
+}
+
+// Conditional import for DocumentPicker (native only)
+let DocumentPicker: any = null;
+let documentPickerError: string | null = null;
+if (Platform.OS !== 'web') {
+  try {
+    DocumentPicker = require('expo-document-picker');
+  } catch (error) {
+    console.warn('DocumentPicker not available:', error);
+    documentPickerError = error.message || 'Unknown import error';
   }
 }
 
@@ -38,7 +54,11 @@ export default function TestsScreen() {
   const [workoutSummaryResult, setWorkoutSummaryResult] = useState<string | null>(null);
   const [workoutHistoryResult, setWorkoutHistoryResult] = useState<string | null>(null);
   const [workoutUserLoginResult, setWorkoutUserLoginResult] = useState<string | null>(null);
+  const [imageChatResult, setImageChatResult] = useState<string | null>(null);
+  const [filePickerResult, setFilePickerResult] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isImageChatLoading, setIsImageChatLoading] = useState(false);
+  const [isFilePickerLoading, setIsFilePickerLoading] = useState(false);
   const [isDatabaseLoading, setIsDatabaseLoading] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(false);
   const [isWebsocketLoading, setIsWebsocketLoading] = useState(false);
@@ -57,6 +77,43 @@ export default function TestsScreen() {
   
   // Store the created conversation ID for other tests
   const [conversationId, setConversationId] = useState<string | null>(null);
+
+  // Load test image from assets using expo-file-system
+  const getTestImageBase64 = async (): Promise<string> => {
+    try {
+      // Use require to get asset path (works in Expo/React Native)
+      const asset = require('../../assets/images/hugo.jpg');
+      
+      // For web environment, we can use FileSystem.readAsStringAsync
+      if (Platform.OS === 'web') {
+        // In web environment, we need to use fetch to load the asset
+        const response = await fetch(asset);
+        const blob = await response.blob();
+        
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const result = reader.result as string;
+            // Remove the data URL prefix to get just the base64 string
+            const base64 = result.split(',')[1];
+            resolve(base64);
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+      } else {
+        // For native platforms, use FileSystem
+        const base64 = await FileSystem.readAsStringAsync(asset, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        return base64;
+      }
+    } catch (error) {
+      console.error('Failed to load image from assets:', error);
+      // Fallback to hardcoded base64 if asset loading fails
+      return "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";
+    }
+  };
 
   const runSanityTest = async () => {
     setIsLoading(true);
@@ -784,6 +841,241 @@ export default function TestsScreen() {
     }
   };
 
+  const runImageChatTest = async () => {
+    setIsImageChatLoading(true);
+    setImageChatResult(null);
+    
+    try {
+      // Get auth token first
+      const token = await AsyncStorage.getItem('authToken');
+      if (!token) {
+        setImageChatResult('Auth Required ❌ (Run Auth Test first)');
+        return;
+      }
+
+      const apiUrl = config.API_URL;
+      
+      // Create a new conversation for image analysis
+      const conversationResponse = await fetch(`${apiUrl}/api/chat/conversations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          title: 'Image OCR Test Conversation'
+        }),
+      });
+
+      if (!conversationResponse.ok) {
+        setImageChatResult('Failed to create conversation ❌');
+        return;
+      }
+
+      const conversationData = await conversationResponse.json();
+      const newConversationId = conversationData.data.id;
+
+      // Connect to WebSocket for streaming
+      const socketUrl = config.API_URL;
+      const socket = io(socketUrl, {
+        auth: { token },
+        transports: ['websocket', 'polling']
+      });
+
+      let responseReceived = false;
+      let fullResponse = '';
+
+      const testPromise = new Promise<string>((resolve) => {
+        const timeout = setTimeout(() => {
+          socket.disconnect();
+          resolve('Timeout ❌ (No response after 15s)');
+        }, 15000);
+
+        socket.on('connect', () => {
+          console.log('📡 Image Chat Socket connected');
+          
+          // Join the conversation
+          socket.emit('join-conversation', {
+            conversationId: newConversationId
+          });
+        });
+
+        socket.on('conversation-joined', async () => {
+          console.log('📡 Joined conversation, loading and sending image...');
+          
+          try {
+            // Load the test image from assets (now async)
+            const base64Image = await getTestImageBase64();
+            console.log('📸 Image loaded, base64 length:', base64Image.length, 'chars');
+            
+            // Send image via WebSocket with OCR request
+            socket.emit('stream-message', {
+              conversationId: newConversationId,
+              message: 'Please analyze this image and tell me what text you can see. What name is written in the image?',
+              images: [{
+                base64: base64Image,
+                mimeType: 'image/jpeg'
+              }]
+            });
+          } catch (error) {
+            console.error('❌ Failed to load test image:', error);
+            clearTimeout(timeout);
+            socket.disconnect();
+            resolve('Image Load Error ❌ (Failed to load test image)');
+          }
+        });
+
+        socket.on('chat-stream', (data) => {
+          console.log('📨 Image Chat stream:', data);
+          
+          if (data.type === 'token' && data.content) {
+            responseReceived = true;
+            fullResponse += data.content;
+            console.log('📄 Token received:', data.content);
+          } else if (data.type === 'complete') {
+            responseReceived = true;
+            // Use the complete response content, not the accumulated tokens
+            const finalResponse = data.content || fullResponse;
+            clearTimeout(timeout);
+            socket.disconnect();
+            
+            // Analyze response for OCR success - specifically look for "HUGO"
+            const responseLength = finalResponse.trim().length;
+            const hasHugo = finalResponse.toLowerCase().includes('hugo');
+            const hasTextAnalysis = finalResponse.toLowerCase().includes('text') || 
+                                   finalResponse.toLowerCase().includes('read') ||
+                                   finalResponse.toLowerCase().includes('name') ||
+                                   finalResponse.toLowerCase().includes('handwritten');
+            
+            if (hasHugo) {
+              resolve(`🎯 Image OCR SUCCESS ✅ ("Hugo" detected! ${responseLength} chars)`);
+            } else if (responseLength > 15 && hasTextAnalysis) {
+              resolve(`Image OCR Partial ⚠️ (${responseLength} chars, no "Hugo" found: "${finalResponse.substring(0, 80)}...")`);
+            } else {
+              resolve(`Image OCR Failed ❌ (${responseLength} chars: "${finalResponse.substring(0, 50)}...")`);
+            }
+          } else if (data.type === 'error') {
+            clearTimeout(timeout);
+            socket.disconnect();
+            resolve(`Image Chat Error ❌ (${data.error})`);
+          }
+        });
+
+        socket.on('connect_error', (error) => {
+          console.error('📡 Image Chat Socket error:', error);
+          clearTimeout(timeout);
+          resolve('Connection Error ❌');
+        });
+
+        socket.on('error', (error) => {
+          console.error('📡 Image Chat Socket error:', error);
+          clearTimeout(timeout);
+          resolve(`Socket Error ❌ (${error.message || 'Unknown error'})`);
+        });
+      });
+
+      const result = await testPromise;
+      setImageChatResult(result);
+
+    } catch (error) {
+      console.error('Image Chat test error:', error);
+      setImageChatResult('Error ❌ (Test failed)');
+    } finally {
+      setIsImageChatLoading(false);
+    }
+  };
+
+  const runFilePickerTest = async () => {
+    setIsFilePickerLoading(true);
+    setFilePickerResult(null);
+    
+    try {
+      if (Platform.OS === 'web') {
+        // Web platform: Use HTML5 File API
+        console.log('🌐 Testing web file picker...');
+        
+        const fileSelected = await new Promise<boolean>((resolve) => {
+          const input = document.createElement('input');
+          input.type = 'file';
+          input.accept = '*/*'; // Accept all file types
+          input.style.display = 'none';
+          
+          input.onchange = (event) => {
+            const file = (event.target as HTMLInputElement).files?.[0];
+            if (file) {
+              console.log('📁 Web file selected:', {
+                name: file.name,
+                size: file.size,
+                type: file.type,
+                lastModified: new Date(file.lastModified)
+              });
+              setFilePickerResult(`Web File Selected ✅\nName: ${file.name}\nSize: ${file.size} bytes\nType: ${file.type}\nPath: ${file.name}`);
+              resolve(true);
+            } else {
+              setFilePickerResult('No file selected ❌');
+              resolve(false);
+            }
+            
+            // Clean up
+            if (document.body.contains(input)) {
+              document.body.removeChild(input);
+            }
+          };
+          
+          input.oncancel = () => {
+            setFilePickerResult('File selection cancelled ❌');
+            resolve(false);
+            
+            // Clean up
+            if (document.body.contains(input)) {
+              document.body.removeChild(input);
+            }
+          };
+          
+          // Trigger file picker
+          document.body.appendChild(input);
+          setTimeout(() => {
+            input.click();
+          }, 10);
+        });
+        
+      } else {
+        // iOS/Android: Use expo-document-picker
+        console.log('📱 Testing native file picker...');
+        
+        if (!DocumentPicker) {
+          setFilePickerResult(`DocumentPicker Not Available ❌\n${documentPickerError || 'expo-document-picker not installed'}`);
+          return;
+        }
+        
+        const result = await DocumentPicker.getDocumentAsync({
+          type: '*/*',
+          copyToCacheDirectory: true,
+        });
+        
+        if (!result.canceled && result.assets && result.assets.length > 0) {
+          const file = result.assets[0];
+          console.log('📁 Native file selected:', {
+            name: file.name,
+            size: file.size,
+            uri: file.uri,
+            mimeType: file.mimeType
+          });
+          
+          setFilePickerResult(`Native File Selected ✅\nName: ${file.name}\nSize: ${file.size} bytes\nType: ${file.mimeType || 'unknown'}\nPath: ${file.uri}`);
+        } else {
+          setFilePickerResult('No file selected or operation cancelled ❌');
+        }
+      }
+      
+    } catch (error) {
+      console.error('File picker test error:', error);
+      setFilePickerResult(`File Picker Error ❌\n${error.message || 'Unknown error'}`);
+    } finally {
+      setIsFilePickerLoading(false);
+    }
+  };
+
   return (
     <ThemedView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -791,6 +1083,25 @@ export default function TestsScreen() {
         <ThemedText style={styles.subtitle}>
           {Platform.OS === 'web' ? 'Web testing interface' : 'Mobile testing interface'}
         </ThemedText>
+
+        {/* Navigation Buttons */}
+        <ThemedView style={styles.navigationContainer}>
+          <TouchableOpacity
+            style={[styles.navButton, { borderColor: tintColor }]}
+            onPress={() => router.push('/(drawer)/tests')}
+          >
+            <FontAwesome name="flask" size={20} color={tintColor} />
+            <ThemedText style={[styles.navButtonText, { color: tintColor }]}>Tests</ThemedText>
+          </TouchableOpacity>
+          
+          <TouchableOpacity
+            style={[styles.navButton, { borderColor: tintColor }]}
+            onPress={() => router.push('/(drawer)/photogallery')}
+          >
+            <FontAwesome name="photo" size={20} color={tintColor} />
+            <ThemedText style={[styles.navButtonText, { color: tintColor }]}>Photo Gallery</ThemedText>
+          </TouchableOpacity>
+        </ThemedView>
         
         <ThemedView style={styles.testSection}>
           <ThemedText style={styles.sectionTitle}>API Tests</ThemedText>
@@ -954,6 +1265,56 @@ export default function TestsScreen() {
             {geminiResult && (
               <ThemedView style={[styles.resultContainer, { backgroundColor: backgroundColor === '#000' ? '#1d4ed8' : '#e8f5e8' }]}>
                 <ThemedText style={styles.resultText}>{geminiResult}</ThemedText>
+              </ThemedView>
+            )}
+          </ThemedView>
+
+          <ThemedView style={[styles.testItem, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : '#f5f5f5' }]}>
+            <ThemedText style={styles.testName}>🖼️ Image Chat Test (OCR Validation)</ThemedText>
+            <ThemedText style={styles.infoText}>
+              📷 Tests OCR with image containing "HUGO" text via Gemini Vision
+            </ThemedText>
+            <ThemedText style={[styles.infoText, { fontSize: 12, marginTop: 8 }]}>
+              ✅ Should return: "Hugo" text detected for successful OCR
+            </ThemedText>
+            <TouchableOpacity 
+              style={[styles.button, isImageChatLoading && styles.buttonDisabled]} 
+              onPress={runImageChatTest}
+              disabled={isImageChatLoading}
+            >
+              <ThemedText style={styles.buttonText}>
+                {isImageChatLoading ? 'Testing OCR...' : 'Test Image OCR'}
+              </ThemedText>
+            </TouchableOpacity>
+            
+            {imageChatResult && (
+              <ThemedView style={[styles.resultContainer, { backgroundColor: backgroundColor === '#000' ? '#1d4ed8' : '#e8f5e8' }]}>
+                <ThemedText style={styles.resultText}>{imageChatResult}</ThemedText>
+              </ThemedView>
+            )}
+          </ThemedView>
+
+          <ThemedView style={[styles.testItem, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : '#f5f5f5' }]}>
+            <ThemedText style={styles.testName}>📁 Cross-Platform File Picker Test</ThemedText>
+            <ThemedText style={styles.infoText}>
+              {Platform.OS === 'web' ? '🌐 Web: HTML5 File API' : '📱 Native: expo-document-picker'}
+            </ThemedText>
+            <ThemedText style={[styles.infoText, { fontSize: 12, marginTop: 8 }]}>
+              ✅ Tests file browser opening and path retrieval on both platforms
+            </ThemedText>
+            <TouchableOpacity 
+              style={[styles.button, isFilePickerLoading && styles.buttonDisabled]} 
+              onPress={runFilePickerTest}
+              disabled={isFilePickerLoading}
+            >
+              <ThemedText style={styles.buttonText}>
+                {isFilePickerLoading ? 'Opening File Picker...' : 'Test File Picker'}
+              </ThemedText>
+            </TouchableOpacity>
+            
+            {filePickerResult && (
+              <ThemedView style={[styles.resultContainer, { backgroundColor: backgroundColor === '#000' ? '#1d4ed8' : '#e8f5e8' }]}>
+                <ThemedText style={styles.resultText}>{filePickerResult}</ThemedText>
               </ThemedView>
             )}
           </ThemedView>
@@ -1218,5 +1579,28 @@ const styles = StyleSheet.create({
     opacity: 0.8,
     marginBottom: 8,
     textAlign: 'center',
+  },
+  navigationContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    marginBottom: 20,
+  },
+  navButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderRadius: 8,
+    backgroundColor: 'transparent',
+    minWidth: 120,
+    justifyContent: 'center',
+  },
+  navButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    marginLeft: 8,
   },
 });

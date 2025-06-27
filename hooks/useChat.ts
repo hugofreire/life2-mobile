@@ -24,10 +24,12 @@ export interface UseChatReturn {
   
   // Actions
   sendMessage: (message: string) => Promise<void>;
+  sendMessageWithImages: (message: string, images: Array<{base64: string, mimeType: string}>) => Promise<void>;
   connect: () => Promise<void>;
   disconnect: () => void;
   clearMessages: () => void;
   startNewConversation: () => void;
+  switchConversation: (conversationId: string) => Promise<void>;
 }
 
 export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
@@ -77,9 +79,19 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
       connectionState,
       isConnected,
       hasAuthToken: !!authToken,
-      hasChatService: !!chatServiceRef.current
+      hasChatService: !!chatServiceRef.current,
+      currentConversation
     });
-  }, [connectionState, isConnected, authToken]);
+  }, [connectionState, isConnected, authToken, currentConversation]);
+
+  // Debug: Log conversation changes
+  useEffect(() => {
+    console.log('💬 useChat conversation changed:', {
+      currentConversation,
+      messagesCount: messages.length,
+      shouldClearMessages: !!currentConversation
+    });
+  }, [currentConversation, messages.length]);
 
   // Initialize chat service
   useEffect(() => {
@@ -107,82 +119,182 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     }
   }, [autoConnect]);
 
-  // Auto-create conversation when user has auth token but no conversation
-  useEffect(() => {
-    const createDefaultConversation = async () => {
-      if (!currentConversation && authToken) {
-        try {
-          console.log('🚀 Creating default conversation for authenticated user');
-          
-          const apiUrl = websocketUrl.replace(/^ws/, 'http'); // Convert ws://localhost:3001 to http://localhost:3001
-          const response = await fetch(`${apiUrl}/api/chat/conversations`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${authToken}`,
-            },
-            body: JSON.stringify({
-              title: 'General Chat'
-            }),
-          });
+  // Define switchConversation function first to avoid circular dependency
+  const switchConversation = useCallback(async (conversationId: string): Promise<void> => {
+    console.log('🔄 switchConversation called:', conversationId);
+    
+    if (conversationId === currentConversation) {
+      console.log('⚠️ Already on this conversation, skipping switch');
+      return;
+    }
 
-          if (response.ok) {
-            const data = await response.json();
-            const newConversationId = data.data.id;
-            console.log('✅ Default conversation created:', newConversationId);
-            setCurrentConversation(newConversationId);
-          } else {
-            console.error('❌ Failed to create default conversation:', response.status);
-            // Fallback to a temporary conversation ID
-            setCurrentConversation(generateConversationId());
-          }
-        } catch (error) {
-          console.error('❌ Error creating default conversation:', error);
-          // Fallback to a temporary conversation ID
-          setCurrentConversation(generateConversationId());
+    try {
+      // Clear current messages
+      setMessages([]);
+      setIsStreaming(false);
+      setStreamingMessage('');
+      setIsLoading(false);
+      
+      // Set the new conversation
+      setCurrentConversation(conversationId);
+      
+      // Load messages for this conversation
+      if (authToken) {
+        const apiUrl = websocketUrl.replace(/^ws/, 'http');
+        const response = await fetch(`${apiUrl}/api/chat/conversations/${conversationId}/messages`, {
+          method: 'GET',
+          headers: {
+            'Authorization': `Bearer ${authToken}`,
+            'Content-Type': 'application/json',
+          },
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          const conversationMessages = data.data.map((msg: any) => ({
+            ...msg,
+            timestamp: new Date(msg.timestamp),
+          }));
+          
+          console.log('✅ Loaded messages for conversation:', {
+            conversationId,
+            messageCount: conversationMessages.length
+          });
+          
+          setMessages(conversationMessages);
+        } else {
+          console.error('❌ Failed to load conversation messages:', response.status);
         }
       }
-    };
+      
+      // Join the conversation in WebSocket if connected
+      if (isConnected && chatServiceRef.current) {
+        await chatServiceRef.current.joinConversation(conversationId);
+      }
+      
+    } catch (error) {
+      console.error('❌ Error switching conversation:', error);
+    }
+  }, [currentConversation, authToken, websocketUrl, isConnected]);
 
-    createDefaultConversation();
-  }, [authToken, currentConversation, websocketUrl]);
+  // Handle initial conversation ID from parameters
+  useEffect(() => {
+    if (initialConversationId && initialConversationId !== currentConversation) {
+      console.log('🔄 Switching to conversation from URL parameter:', initialConversationId);
+      switchConversation(initialConversationId);
+    }
+  }, [initialConversationId, currentConversation, switchConversation]);
+
+  // Helper function to create a new conversation
+  const createNewConversation = useCallback(async (): Promise<string> => {
+    console.log('🚀 Creating new conversation for first message');
+    
+    if (!authToken) {
+      console.warn('⚠️ No auth token, using temporary conversation ID');
+      return generateConversationId();
+    }
+
+    try {
+      const apiUrl = websocketUrl.replace(/^ws/, 'http');
+      const response = await fetch(`${apiUrl}/api/chat/conversations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          title: 'General Chat'
+        }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        const newConversationId = data.data.id;
+        console.log('✅ New conversation created for first message:', newConversationId);
+        return newConversationId;
+      } else {
+        console.error('❌ Failed to create conversation:', response.status);
+        return generateConversationId();
+      }
+    } catch (error) {
+      console.error('❌ Error creating conversation:', error);
+      return generateConversationId();
+    }
+  }, [authToken, websocketUrl]);
 
   // Event handlers
   const handleNewMessage = useCallback((message: Message) => {
+    console.log('📨 useChat handleNewMessage:', {
+      id: message.id,
+      role: message.role,
+      messageConversationId: message.conversationId,
+      currentConversation,
+      contentLength: message.content.length,
+      contentPreview: message.content.substring(0, 100),
+      isCorrectConversation: message.conversationId === currentConversation
+    });
+    
+    // Check if this message is for the current conversation
+    if (currentConversation && message.conversationId !== currentConversation) {
+      console.log('⚠️ Ignoring message for different conversation');
+      return;
+    }
+    
     setMessages(prev => {
       // Avoid duplicates
       const exists = prev.some(m => m.id === message.id);
-      if (exists) return prev;
+      if (exists) {
+        console.log('⚠️ Duplicate message detected, skipping:', message.id);
+        return prev;
+      }
       
+      console.log('✅ Adding new message to chat, total messages will be:', prev.length + 1);
       return [...prev, message];
     });
     
     setIsStreaming(false);
     setStreamingMessage('');
     setIsLoading(false);
-  }, []);
+  }, [currentConversation]);
 
   const handleStreamEvent = useCallback((event: ChatStreamEvent) => {
+    console.log('🌊 useChat handleStreamEvent:', {
+      type: event.type,
+      eventConversationId: event.conversationId,
+      currentConversation,
+      contentPreview: event.content?.substring(0, 100),
+      isCorrectConversation: event.conversationId === currentConversation
+    });
+    
+    // Check if this event is for the current conversation
+    if (currentConversation && event.conversationId !== currentConversation) {
+      console.log('⚠️ Ignoring stream event for different conversation');
+      return;
+    }
+    
     switch (event.type) {
       case 'token':
         setIsStreaming(true);
-        setStreamingMessage(event.content || '');
+        // Accumulate tokens instead of replacing
+        setStreamingMessage(prev => prev + (event.content || ''));
         break;
         
       case 'complete':
+        console.log('✅ Stream complete, final content length:', event.content?.length);
         setIsStreaming(false);
         setStreamingMessage('');
         setIsLoading(false);
+        // Note: The final message is already handled by onMessageReceived in chatService
         break;
         
       case 'error':
+        console.error('❌ Streaming error:', event.error);
         setIsStreaming(false);
         setStreamingMessage('');
         setIsLoading(false);
-        console.error('Streaming error:', event.error);
         break;
     }
-  }, []);
+  }, [currentConversation]);
 
   const handleError = useCallback((error: string) => {
     console.error('Chat service error:', error);
@@ -211,13 +323,22 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     }
   }, []);
 
-  const sendMessage = useCallback(async (messageText: string): Promise<void> => {
-    if (!messageText.trim() || !currentConversation) return;
+  const sendMessage = useCallback(async (messageText: string, conversationId?: string): Promise<void> => {
+    if (!messageText.trim()) return;
+
+    let targetConversation = conversationId || currentConversation;
+    
+    // Create conversation if none exists (first message)
+    if (!targetConversation) {
+      console.log('🆕 No conversation exists, creating one for first message');
+      targetConversation = await createNewConversation();
+      setCurrentConversation(targetConversation);
+    }
 
     // Create user message immediately
     const userMessage: Message = {
       id: Date.now().toString(),
-      conversationId: currentConversation,
+      conversationId: targetConversation,
       content: messageText.trim(),
       role: 'user',
       timestamp: new Date(),
@@ -225,6 +346,8 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
 
     setMessages(prev => [...prev, userMessage]);
     setIsLoading(true);
+    setIsStreaming(false);
+    setStreamingMessage(''); // Reset streaming state for new message
 
     try {
       console.log('📤 sendMessage called:', {
@@ -232,20 +355,21 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
         connectionState,
         hasService: !!chatServiceRef.current,
         messageText: messageText.substring(0, 30) + '...',
-        currentConversation
+        currentConversation,
+        targetConversation
       });
       
       if (isConnected && chatServiceRef.current) {
         console.log('✅ Sending via WebSocket');
         // Send via WebSocket if connected
-        await chatServiceRef.current.sendMessage(messageText, currentConversation);
+        await chatServiceRef.current.sendMessage(messageText, targetConversation);
       } else {
         console.log('❌ Not connected, using message queue:', {
           isConnected,
           hasService: !!chatServiceRef.current
         });
         // Queue message if not connected
-        messageQueueRef.current.enqueue(messageText, currentConversation);
+        messageQueueRef.current.enqueue(messageText, targetConversation);
         
         // Attempt to reconnect
         if (chatServiceRef.current) {
@@ -260,14 +384,85 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
       console.error('Failed to send message:', error);
       
       // Queue the message for retry
-      messageQueueRef.current.enqueue(messageText, currentConversation);
+      messageQueueRef.current.enqueue(messageText, targetConversation);
       setIsLoading(false);
       
       throw error;
     }
-  }, [currentConversation, isConnected]);
+  }, [currentConversation, isConnected, createNewConversation]);
+
+  const sendMessageWithImages = useCallback(async (
+    messageText: string, 
+    images: Array<{base64: string, mimeType: string}>, 
+    conversationId?: string,
+    imageMetadata?: Array<{uri: string, base64?: string, mimeType: string}>
+  ): Promise<void> => {
+    if (!messageText.trim()) return;
+
+    let targetConversation = conversationId || currentConversation;
+    
+    // Create conversation if none exists (first message with image)
+    if (!targetConversation) {
+      console.log('🆕 No conversation exists, creating one for first image message');
+      targetConversation = await createNewConversation();
+      setCurrentConversation(targetConversation);
+    }
+
+    // Create user message immediately with image metadata for thumbnails
+    const userMessage: Message = {
+      id: Date.now().toString(),
+      conversationId: targetConversation,
+      content: messageText.trim(),
+      role: 'user',
+      timestamp: new Date(),
+      images: imageMetadata, // Include image metadata for local display
+    };
+
+    setMessages(prev => [...prev, userMessage]);
+    setIsLoading(true);
+
+    try {
+      console.log('📤 sendMessageWithImages called:', {
+        isConnected,
+        connectionState,
+        hasService: !!chatServiceRef.current,
+        messageText: messageText.substring(0, 30) + '...',
+        currentConversation,
+        targetConversation,
+        imageCount: images.length
+      });
+      
+      if (isConnected && chatServiceRef.current) {
+        console.log('✅ Sending via WebSocket with images');
+        // Send via WebSocket if connected
+        await chatServiceRef.current.sendMessage(messageText, targetConversation, images);
+      } else {
+        console.log('❌ Not connected, queueing message with images for retry');
+        // Queue message if not connected (now with images support!)
+        messageQueueRef.current.enqueue(messageText, targetConversation, images);
+        
+        // Attempt to reconnect
+        if (chatServiceRef.current) {
+          try {
+            await chatServiceRef.current.connect();
+          } catch (error) {
+            console.warn('Reconnection failed, message queued');
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Failed to send message with images:', error);
+      
+      // Queue the message for retry (now with images support!)
+      messageQueueRef.current.enqueue(messageText, targetConversation, images);
+      setIsLoading(false);
+      
+      throw error;
+    }
+  }, [currentConversation, isConnected, createNewConversation]);
 
   const clearMessages = useCallback((): void => {
+    console.log('🧹 clearMessages called - clearing all chat state');
     setMessages([]);
     setIsStreaming(false);
     setStreamingMessage('');
@@ -275,9 +470,23 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
   }, []);
 
   const startNewConversation = useCallback((): void => {
+    console.log('🆕 startNewConversation called');
     clearMessages();
-    setCurrentConversation(generateConversationId());
+    const newConversationId = generateConversationId();
+    console.log('🆔 Setting new conversation ID:', newConversationId);
+    setCurrentConversation(newConversationId);
   }, [clearMessages]);
+
+
+  const addMessage = useCallback((message: Message): void => {
+    console.log('📝 Adding message locally:', {
+      id: message.id,
+      role: message.role,
+      hasImages: !!message.images?.length,
+      imageCount: message.images?.length || 0
+    });
+    setMessages(prev => [...prev, message]);
+  }, []);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -302,10 +511,13 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     
     // Actions
     sendMessage,
+    sendMessageWithImages,
+    addMessage,
     connect,
     disconnect,
     clearMessages,
     startNewConversation,
+    switchConversation,
   };
 };
 

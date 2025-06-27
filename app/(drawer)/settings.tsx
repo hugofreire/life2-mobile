@@ -1,6 +1,8 @@
 import { StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useState } from 'react';
 import { Text as ThemedText, View as ThemedView } from '@/components/Themed';
+import { router } from 'expo-router';
+import FontAwesome from '@expo/vector-icons/FontAwesome';
 
 export default function SettingsScreen() {
   const [showProfile, setShowProfile] = useState(false);
@@ -59,6 +61,17 @@ export default function SettingsScreen() {
             </ThemedView>
           )}
 
+          <TouchableOpacity 
+            style={styles.settingItem} 
+            onPress={() => router.push('/(drawer)/tests')}
+          >
+            <ThemedView style={styles.settingRow}>
+              <FontAwesome name="flask" size={20} color="#007AFF" style={styles.settingIcon} />
+              <ThemedText style={styles.settingText}>Tests</ThemedText>
+            </ThemedView>
+            <ThemedText style={styles.arrow}>▶</ThemedText>
+          </TouchableOpacity>
+
           <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
             <ThemedText style={styles.logoutText}>Logout</ThemedText>
           </TouchableOpacity>
@@ -96,6 +109,13 @@ const styles = StyleSheet.create({
   settingText: {
     fontSize: 18,
     fontWeight: '500',
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  settingIcon: {
+    marginRight: 12,
   },
   arrow: {
     fontSize: 16,

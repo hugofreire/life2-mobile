@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Drawer } from 'expo-router/drawer';
 import { TouchableOpacity, View, Platform, Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { useColorScheme } from '@/components/useColorScheme';
 import Colors from '@/constants/Colors';
@@ -8,6 +9,7 @@ import { DrawerActions } from '@react-navigation/native';
 import { useNavigation } from '@react-navigation/native';
 import { DrawerContentScrollView, DrawerItem } from '@react-navigation/drawer';
 import { router } from 'expo-router';
+import ConversationList from '@/components/chat/ConversationList';
 
 // Initialize gesture handler for mobile platforms only
 if (Platform.OS !== 'web') {
@@ -29,14 +31,15 @@ function DrawerIcon(props: {
 // Custom drawer content component that auto-closes
 function CustomDrawerContent(props: any) {
   const colorScheme = useColorScheme();
+  const insets = useSafeAreaInsets();
   
   const drawerItems = [
     { name: '/(drawer)/chat', label: 'Chat', icon: 'comment' },
     { name: '/(drawer)/pillars', label: 'Pillars', icon: 'th-large' },
+    { name: '/(drawer)/nutrition', label: 'Nutrition', icon: 'cutlery' },
     { name: '/(drawer)/workout', label: 'Workout', icon: 'trophy' },
     { name: '/(drawer)/sleep', label: 'Sleep', icon: 'moon-o' },
     { name: '/(drawer)/bio-optimization', label: 'Bio Optimization', icon: 'heartbeat' },
-    { name: '/(drawer)/tests', label: 'Tests', icon: 'flask' },
     { name: '/(drawer)/settings', label: 'Settings', icon: 'cog' },
   ];
 
@@ -49,19 +52,42 @@ function CustomDrawerContent(props: any) {
     }
   };
 
+  const handleConversationSelect = (conversationId: string) => {
+    // Navigate to chat with the selected conversation ID as a parameter
+    router.push(`/(drawer)/chat?conversationId=${conversationId}` as any);
+    
+    // Close drawer only on mobile platforms
+    if (Platform.OS !== 'web' && props.navigation) {
+      props.navigation.closeDrawer();
+    }
+  };
+
   return (
-    <DrawerContentScrollView {...props} style={{ backgroundColor: Colors[colorScheme ?? 'light'].background }}>
-      {drawerItems.map((item) => (
-        <DrawerItem
-          key={item.name}
-          label={item.label}
-          icon={({ color }) => <DrawerIcon name={item.icon as any} color={color} />}
-          onPress={() => handleItemPress(item.name)}
-          activeTintColor={Colors[colorScheme ?? 'light'].tint}
-          inactiveTintColor={Colors[colorScheme ?? 'light'].tabIconDefault}
+    <View style={{ flex: 1, backgroundColor: Colors[colorScheme ?? 'light'].background }}>
+      {/* Navigation Items - Fixed at top with iOS safe area */}
+      <View style={{ 
+        paddingTop: Platform.OS === 'ios' ? Math.max(insets.top, 20) + 8 : 8 
+      }}>
+        {drawerItems.map((item) => (
+          <DrawerItem
+            key={item.name}
+            label={item.label}
+            icon={({ color }) => <DrawerIcon name={item.icon as any} color={color} />}
+            onPress={() => handleItemPress(item.name)}
+            activeTintColor={Colors[colorScheme ?? 'light'].tint}
+            inactiveTintColor={Colors[colorScheme ?? 'light'].tabIconDefault}
+          />
+        ))}
+      </View>
+      
+      {/* Conversation List - Always visible and scrollable */}
+      <View style={{ flex: 1, marginTop: 16 }}>
+        <ConversationList
+          onConversationSelect={handleConversationSelect}
+          activeConversationId={null} // TODO: Pass current conversation ID
         />
-      ))}
-    </DrawerContentScrollView>
+      </View>
+    </View>
   );
 }
 
@@ -159,6 +185,15 @@ export default function DrawerLayout() {
           }}
         />
         <Drawer.Screen
+          name="nutrition"
+          options={{
+            title: 'Nutrition',
+            drawerIcon: ({ color }) => <DrawerIcon name="cutlery" color={color} />,
+            headerTitle: 'Nutrition Tracker',
+            headerLeft: () => <HamburgerButton />,
+          }}
+        />
+        <Drawer.Screen
           name="workout"
           options={{
             title: 'Workout',
@@ -200,6 +235,15 @@ export default function DrawerLayout() {
             title: 'Settings',
             drawerIcon: ({ color }) => <DrawerIcon name="cog" color={color} />,
             headerTitle: 'App Settings',
+            headerLeft: () => <HamburgerButton />,
+          }}
+        />
+        <Drawer.Screen
+          name="photogallery"
+          options={{
+            title: 'Photo Gallery',
+            drawerIcon: ({ color }) => <DrawerIcon name="photo" color={color} />,
+            headerTitle: 'Photo Gallery',
             headerLeft: () => <HamburgerButton />,
           }}
         />

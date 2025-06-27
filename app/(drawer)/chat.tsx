@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import { StyleSheet, ScrollView, SafeAreaView, RefreshControl } from 'react-native';
 // import * as Haptics from 'expo-haptics'; // Temporarily disabled for testing
 import { View } from '@/components/Themed';
@@ -7,10 +7,20 @@ import ChatInput from '@/components/chat/ChatInput';
 import TypingIndicator from '@/components/chat/TypingIndicator';
 import { useChat } from '@/hooks/useChat';
 import { ChatStyles } from '@/styles/chat';
+import { SimpleCameraModal } from '@/components/nutrition/SimpleCameraModal';
+import { Message } from '@/types/chat';
+import { useLocalSearchParams } from 'expo-router';
 
 export default function ChatScreen() {
+  console.log('📱 ChatScreen component mounted/rendered');
   const scrollViewRef = useRef<ScrollView>(null);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [isCameraVisible, setIsCameraVisible] = useState(false);
+  
+  // Get conversation ID from URL parameters
+  const { conversationId } = useLocalSearchParams<{ conversationId?: string }>();
+  
+  console.log('📱 ChatScreen URL params:', { conversationId });
   
   // Use the chat hook for state management and WebSocket integration
   const {
@@ -19,10 +29,26 @@ export default function ChatScreen() {
     isStreaming,
     streamingMessage,
     sendMessage,
+    sendMessageWithImages,
+    addMessage,
     startNewConversation,
+    currentConversation,
+    switchConversation,
   } = useChat({
+    conversationId: conversationId,
     autoConnect: true,
   });
+
+  // Debug logging for state changes
+  useEffect(() => {
+    console.log('📊 ChatScreen state update:', {
+      messagesCount: messages.length,
+      isLoading,
+      isStreaming,
+      streamingMessageLength: streamingMessage.length,
+      streamingPreview: streamingMessage.substring(0, 100)
+    });
+  }, [messages.length, isLoading, isStreaming, streamingMessage]);
 
   // Start new conversation every time user navigates to Chat tab
   // useEffect(() => {
@@ -64,6 +90,46 @@ export default function ChatScreen() {
     }, 1000);
   }, [startNewConversation]);
 
+  const handleCameraPress = () => {
+    console.log('📷 Camera button pressed');
+    setIsCameraVisible(true);
+  };
+
+  const handlePhotoCapture = async (uri: string, base64?: string) => {
+    console.log('📸 Photo captured in chat screen');
+    setIsCameraVisible(false);
+    
+    try {
+      if (base64) {
+        console.log('🖼️ Sending captured image to chat...');
+        
+        // Send the image to backend for AI analysis using sendMessageWithImages
+        // This will create the user message automatically, but we need to enhance it with image data
+        await sendMessageWithImages(
+          'Analyze this image and provide information about what you see.',
+          [{
+            base64: base64,
+            mimeType: 'image/jpeg'
+          }],
+          currentConversation,
+          // Pass image metadata for local display
+          [{
+            uri: uri,
+            base64: base64,
+            mimeType: 'image/jpeg'
+          }]
+        );
+      }
+    } catch (error) {
+      console.error('❌ Error sending image:', error);
+    }
+  };
+
+  const handleCameraClose = () => {
+    console.log('🚪 Camera modal closed');
+    setIsCameraVisible(false);
+  };
+
   return (
     <SafeAreaView style={ChatStyles.container}>
       <View style={ChatStyles.messagesContainer}>
@@ -84,9 +150,7 @@ export default function ChatScreen() {
           {messages.map((message, index) => (
             <AnimatedMessage
               key={message.id}
-              message={message.content}
-              isUser={message.role === 'user'}
-              timestamp={message.timestamp}
+              message={message}
               isStreaming={false}
               animationDelay={index * 50} // Stagger animations
             />
@@ -96,9 +160,14 @@ export default function ChatScreen() {
           {isStreaming && streamingMessage && (
             <AnimatedMessage
               key="streaming"
-              message={streamingMessage}
-              isUser={false}
-              timestamp={new Date()}
+              message={{
+                id: 'streaming',
+                conversationId: currentConversation || '',
+                content: streamingMessage,
+                role: 'assistant',
+                timestamp: new Date(),
+                isStreaming: true,
+              }}
               isStreaming={true}
               animationDelay={0}
             />
@@ -110,8 +179,16 @@ export default function ChatScreen() {
       </View>
       <ChatInput
         onSendMessage={handleSendMessage}
+        onCameraPress={handleCameraPress}
         isLoading={isLoading}
         placeholder="Ask me anything..."
+      />
+      
+      {/* Camera Modal */}
+      <SimpleCameraModal
+        visible={isCameraVisible}
+        onCapture={handlePhotoCapture}
+        onClose={handleCameraClose}
       />
     </SafeAreaView>
   );
