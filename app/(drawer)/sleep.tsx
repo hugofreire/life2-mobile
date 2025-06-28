@@ -1,50 +1,105 @@
 import { StyleSheet, ScrollView, TouchableOpacity, Dimensions, Platform, Alert } from 'react-native';
 import { Text, View, useThemeColor } from '@/components/Themed';
 import { FontAwesome } from '@expo/vector-icons';
-import { useHealthKit, SleepEntry } from '@/hooks/useHealthKit';
+import { useHealthKit, SleepEntry, SleepStageData } from '@/hooks/useHealthKit';
 import { useEffect, useState } from 'react';
 
 const { width } = Dimensions.get('window');
 
 
 const mockSleepData: SleepEntry[] = [
-  { id: '1', date: 'Tue 17 Jun', bedtime: '23:14', wakeTime: '06:46', duration: 7.53, isSelected: true },
-  { id: '2', date: 'Mon 16 Jun', bedtime: '22:56', wakeTime: '06:27', duration: 7.52 },
-  { id: '3', date: 'Sun 15 Jun', bedtime: '23:34', wakeTime: '07:18', duration: 7.73 },
-  { id: '4', date: 'Sat 14 Jun', bedtime: '23:11', wakeTime: '06:35', duration: 7.4 },
-  { id: '5', date: 'Fri 13 Jun', bedtime: '23:45', wakeTime: '06:15', duration: 6.5 },
-  { id: '6', date: 'Thu 12 Jun', bedtime: '00:10', wakeTime: '06:30', duration: 6.33 },
-  { id: '7', date: 'Wed 11 Jun', bedtime: '23:30', wakeTime: '07:00', duration: 7.5 },
+  { 
+    id: '1', 
+    date: 'Tue 17 Jun', 
+    bedtime: '23:14', 
+    wakeTime: '06:46', 
+    duration: 7.53, 
+    isSelected: true,
+    stages: { deep: 1.2, rem: 1.8, core: 3.5, awake: 0.5 }
+  },
+  { 
+    id: '2', 
+    date: 'Mon 16 Jun', 
+    bedtime: '22:56', 
+    wakeTime: '06:27', 
+    duration: 7.52,
+    stages: { deep: 1.5, rem: 1.5, core: 3.8, awake: 0.3 }
+  },
+  { 
+    id: '3', 
+    date: 'Sun 15 Jun', 
+    bedtime: '23:34', 
+    wakeTime: '07:18', 
+    duration: 7.73,
+    stages: { deep: 1.3, rem: 2.0, core: 3.9, awake: 0.2 }
+  },
+  { 
+    id: '4', 
+    date: 'Sat 14 Jun', 
+    bedtime: '23:11', 
+    wakeTime: '06:35', 
+    duration: 7.4,
+    stages: { deep: 1.1, rem: 1.7, core: 3.6, awake: 0.4 }
+  },
+  { 
+    id: '5', 
+    date: 'Fri 13 Jun', 
+    bedtime: '23:45', 
+    wakeTime: '06:15', 
+    duration: 6.5,
+    stages: { deep: 0.9, rem: 1.4, core: 3.2, awake: 0.5 }
+  },
+  { 
+    id: '6', 
+    date: 'Thu 12 Jun', 
+    bedtime: '00:10', 
+    wakeTime: '06:30', 
+    duration: 6.33,
+    stages: { deep: 0.8, rem: 1.3, core: 3.1, awake: 0.6 }
+  },
+  { 
+    id: '7', 
+    date: 'Wed 11 Jun', 
+    bedtime: '23:30', 
+    wakeTime: '07:00', 
+    duration: 7.5,
+    stages: { deep: 1.4, rem: 1.9, core: 3.5, awake: 0.3 }
+  },
 ];
 
 const targetHours = 7;
 
 export default function SleepScreen() {
   const backgroundColor = useThemeColor({}, 'background');
-  const { isAvailable, isAuthorized, sleepData, loading, error, requestPermissions, fetchSleepData } = useHealthKit();
+  const { isAvailable, isAuthorized, sleepData, loading, error, hasRequestedPermissions, requestPermissions, fetchSleepData } = useHealthKit();
   const [displayData, setDisplayData] = useState<SleepEntry[]>(mockSleepData);
   const [showPermissionPrompt, setShowPermissionPrompt] = useState(false);
 
   useEffect(() => {
-    console.log('Sleep screen - Platform:', Platform.OS, 'isAvailable:', isAvailable, 'isAuthorized:', isAuthorized);
+    console.log('Sleep screen - Platform:', Platform.OS, 'isAvailable:', isAvailable, 'isAuthorized:', isAuthorized, 'hasRequestedPermissions:', hasRequestedPermissions);
     
     if (Platform.OS === 'ios' && isAvailable) {
       if (isAuthorized) {
         console.log('Fetching HealthKit sleep data...');
+        setShowPermissionPrompt(false);
         fetchSleepData().then(data => {
           console.log('HealthKit data received:', data.length, 'entries');
           if (data.length > 0) {
             setDisplayData(data);
           }
         });
-      } else {
-        console.log('HealthKit not authorized, showing permission prompt');
+      } else if (!hasRequestedPermissions) {
+        console.log('HealthKit not authorized and no permissions requested yet, showing permission prompt');
         setShowPermissionPrompt(true);
+      } else {
+        console.log('HealthKit permissions were requested but denied, hiding prompt');
+        setShowPermissionPrompt(false);
       }
     } else {
       console.log('HealthKit not available - using mock data');
+      setShowPermissionPrompt(false);
     }
-  }, [isAvailable, isAuthorized]);
+  }, [isAvailable, isAuthorized, hasRequestedPermissions]);
 
   useEffect(() => {
     if (sleepData.length > 0) {
@@ -52,21 +107,11 @@ export default function SleepScreen() {
     }
   }, [sleepData]);
 
-  const handleRequestPermissions = async () => {
-    const granted = await requestPermissions();
-    if (granted) {
-      const data = await fetchSleepData();
-      if (data.length > 0) {
-        setDisplayData(data);
-      }
-      setShowPermissionPrompt(false);
-    } else {
-      Alert.alert(
-        'HealthKit Permission',
-        'Sleep data access was denied. You can enable it in Settings > Health > Data Access & Devices.',
-        [{ text: 'OK' }]
-      );
-    }
+  const handleRequestPermissions = () => {
+    // Hide the prompt immediately and start the permission request.
+    // The `useEffect` above will automatically handle the result when the `isAuthorized` state changes.
+    setShowPermissionPrompt(false);
+    requestPermissions();
   };
 
   const currentSleep = displayData[0];
@@ -122,23 +167,73 @@ export default function SleepScreen() {
 
         <View style={styles.chartSection}>
           <View style={styles.chartContainer}>
-            {chartData.map((value, index) => {
-              const barHeight = (value / 9) * 120;
+            {displayData.slice(0, 7).reverse().map((entry, index) => {
+              const barHeight = (entry.duration / 9) * 120;
+              const isActive = index === displayData.slice(0, 7).length - 1;
+              
               return (
                 <View key={index} style={styles.barWrapper}>
                   <View
                     style={[
                       styles.bar,
                       { height: barHeight },
-                      index === chartData.length - 1 && styles.activeBar
+                      isActive && styles.activeBar
                     ]}
-                  />
-                  <Text style={styles.barLabel}>{Math.floor(value)}</Text>
+                  >
+                    {entry.stages && (
+                      <>
+                        {entry.stages.deep > 0 && (
+                          <View 
+                            style={[styles.stageSegment, styles.deepStage, { 
+                              height: `${(entry.stages.deep / entry.duration) * 100}%` 
+                            }]} 
+                          />
+                        )}
+                        {entry.stages.rem > 0 && (
+                          <View 
+                            style={[styles.stageSegment, styles.remStage, { 
+                              height: `${(entry.stages.rem / entry.duration) * 100}%` 
+                            }]} 
+                          />
+                        )}
+                        {entry.stages.core > 0 && (
+                          <View 
+                            style={[styles.stageSegment, styles.coreStage, { 
+                              height: `${(entry.stages.core / entry.duration) * 100}%` 
+                            }]} 
+                          />
+                        )}
+                      </>
+                    )}
+                  </View>
+                  <Text style={styles.barLabel}>{Math.floor(entry.duration)}</Text>
                 </View>
               );
             })}
             <View style={[styles.targetLine, { bottom: (targetHours / 9) * 120 + 30 }]} />
           </View>
+          
+          {/* Sleep Stage Legend */}
+          {displayData.some(d => d.stages) && (
+            <View style={styles.stageLegend}>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, styles.deepStage]} />
+                <Text style={styles.legendText}>Deep</Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, styles.remStage]} />
+                <Text style={styles.legendText}>REM</Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, styles.coreStage]} />
+                <Text style={styles.legendText}>Core</Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: '#E3F2FD' }]} />
+                <Text style={styles.legendText}>Light</Text>
+              </View>
+            </View>
+          )}
         </View>
 
         <View style={styles.sleepLogSection}>
@@ -151,11 +246,44 @@ export default function SleepScreen() {
                 entry.isSelected && [styles.selectedEntry, { backgroundColor: backgroundColor === '#000' ? '#2c2c2e' : '#E3F2FD' }]
               ]}
             >
-              <View style={styles.entryLeft}>
-                {entry.isSelected && <FontAwesome name="calendar" size={16} color="#5B9BD5" style={styles.calendarIcon} />}
-                <Text style={styles.entryDate}>{entry.date}</Text>
+              <View style={styles.entryContent}>
+                <View style={styles.entryLeft}>
+                  {entry.isSelected && <FontAwesome name="calendar" size={16} color="#5B9BD5" style={styles.calendarIcon} />}
+                  <Text style={styles.entryDate}>{entry.date}</Text>
+                </View>
+                <Text style={styles.entryTime}>{entry.bedtime} → {entry.wakeTime}</Text>
               </View>
-              <Text style={styles.entryTime}>{entry.bedtime} → {entry.wakeTime}</Text>
+              {entry.stages && (
+                <View style={styles.entryStagesBar}>
+                  {entry.stages.deep > 0 && (
+                    <View 
+                      style={[styles.entryStageSegment, styles.deepStage, { 
+                        width: `${(entry.stages.deep / entry.duration) * 100}%` 
+                      }]} 
+                    />
+                  )}
+                  {entry.stages.rem > 0 && (
+                    <View 
+                      style={[styles.entryStageSegment, styles.remStage, { 
+                        width: `${(entry.stages.rem / entry.duration) * 100}%` 
+                      }]} 
+                    />
+                  )}
+                  {entry.stages.core > 0 && (
+                    <View 
+                      style={[styles.entryStageSegment, styles.coreStage, { 
+                        width: `${(entry.stages.core / entry.duration) * 100}%` 
+                      }]} 
+                    />
+                  )}
+                  <View 
+                    style={[styles.entryStageSegment, { 
+                      backgroundColor: '#E3F2FD',
+                      flex: 1
+                    }]} 
+                  />
+                </View>
+              )}
             </TouchableOpacity>
           ))}
         </View>
@@ -277,9 +405,44 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 5,
     borderTopRightRadius: 5,
     marginBottom: 5,
+    overflow: 'hidden',
+    flexDirection: 'column-reverse',
   },
   activeBar: {
     backgroundColor: '#5B9BD5',
+  },
+  stageSegment: {
+    width: '100%',
+    position: 'relative',
+  },
+  deepStage: {
+    backgroundColor: '#4A148C', // Deep purple for deep sleep
+  },
+  remStage: {
+    backgroundColor: '#7B1FA2', // Purple for REM sleep
+  },
+  coreStage: {
+    backgroundColor: '#9C27B0', // Light purple for core sleep
+  },
+  stageLegend: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    marginTop: 15,
+    gap: 15,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  legendDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+  },
+  legendText: {
+    fontSize: 12,
+    color: '#666',
   },
   barLabel: {
     fontSize: 12,
@@ -304,9 +467,6 @@ const styles = StyleSheet.create({
     marginBottom: 15,
   },
   sleepEntry: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
     paddingVertical: 15,
     paddingHorizontal: 15,
     marginBottom: 5,
@@ -314,6 +474,11 @@ const styles = StyleSheet.create({
   },
   selectedEntry: {
     // backgroundColor handled dynamically
+  },
+  entryContent: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   entryLeft: {
     flexDirection: 'row',
@@ -329,6 +494,17 @@ const styles = StyleSheet.create({
   entryTime: {
     fontSize: 14,
     color: '#666',
+  },
+  entryStagesBar: {
+    flexDirection: 'row',
+    height: 4,
+    borderRadius: 2,
+    overflow: 'hidden',
+    marginTop: 8,
+    backgroundColor: '#F5F5F5',
+  },
+  entryStageSegment: {
+    height: '100%',
   },
   addButton: {
     backgroundColor: '#5B9BD5',

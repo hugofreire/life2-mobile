@@ -69,9 +69,14 @@
     </array>
     <key>UILaunchStoryboardName</key>
     <string>SplashScreen</string>
+    <key>NSHealthShareUsageDescription</key>
+    <string>This app reads sleep data from HealthKit to provide personalized health insights and tracking.</string>
+    <key>NSHealthUpdateUsageDescription</key>
+    <string>This app writes sleep data to HealthKit to help you track your sleep patterns.</string>
     <key>UIRequiredDeviceCapabilities</key>
     <array>
       <string>arm64</string>
+      <string>healthkit</string>
     </array>
     <key>UIRequiresFullScreen</key>
     <false/>

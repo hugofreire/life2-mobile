@@ -25,9 +25,51 @@ if (Platform.OS === 'ios') {
     console.log('Has isAvailable?:', typeof AppleHealthKit?.isAvailable);
     console.log('Has initHealthKit?:', typeof AppleHealthKit?.initHealthKit);
     console.log('Has Constants?:', typeof AppleHealthKit?.Constants);
+    
+    if (AppleHealthKit?.Constants) {
+      console.log('Constants structure:', Object.keys(AppleHealthKit.Constants));
+      if (AppleHealthKit.Constants.Permissions) {
+        console.log('Permissions:', Object.keys(AppleHealthKit.Constants.Permissions));
+        console.log('SleepAnalysis value:', AppleHealthKit.Constants.Permissions.SleepAnalysis);
+        
+        // Look for sleep-related permissions
+        const sleepPerms = Object.keys(AppleHealthKit.Constants.Permissions).filter(p => 
+          p.toLowerCase().includes('sleep')
+        );
+        console.log('Sleep-related permissions found:', sleepPerms);
+        
+        sleepPerms.forEach(perm => {
+          console.log(`${perm}:`, AppleHealthKit.Constants.Permissions[perm]);
+        });
+        
+        // Test all permissions to see what's authorized
+        console.log('\n=== TESTING ALL AVAILABLE PERMISSIONS ===');
+        const testAllPerms = {
+          permissions: {
+            read: Object.values(AppleHealthKit.Constants.Permissions).slice(0, 10), // Test first 10
+            write: [],
+          },
+        };
+        
+        AppleHealthKit.getAuthStatus(testAllPerms, (err: string, results: any) => {
+          if (!err && results.permissions?.read) {
+            console.log('Authorization status for first 10 permissions:', results.permissions.read);
+            const authorizedCount = results.permissions.read.filter((status: number) => status === 2).length;
+            console.log(`Found ${authorizedCount} authorized permissions out of 10 tested`);
+          }
+        });
+      }
+    }
   } catch (error) {
     console.warn('react-native-health not available:', error);
   }
+}
+
+export interface SleepStageData {
+  deep: number;
+  rem: number;
+  core: number;
+  awake: number;
 }
 
 export interface SleepEntry {
@@ -37,6 +79,7 @@ export interface SleepEntry {
   wakeTime: string;
   duration: number;
   isSelected?: boolean;
+  stages?: SleepStageData;
 }
 
 export const useHealthKit = () => {
@@ -45,12 +88,14 @@ export const useHealthKit = () => {
   const [sleepData, setSleepData] = useState<SleepEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hasRequestedPermissions, setHasRequestedPermissions] = useState(false);
 
   // Define HealthKit permissions (with fallback for web/simulator)
+  const sleepPermConst = AppleHealthKit?.Constants?.Permissions?.SleepAnalysis;
   const permissions: any = {
     permissions: {
-      read: AppleHealthKit?.Constants?.Permissions?.SleepAnalysis ? [AppleHealthKit.Constants.Permissions.SleepAnalysis] : [],
-      write: [],
+      read: sleepPermConst ? [sleepPermConst] : [],
+      write: sleepPermConst ? [sleepPermConst] : [], // request write as well – some OS versions require both
     },
   };
 
@@ -112,35 +157,49 @@ export const useHealthKit = () => {
         console.log('HealthKit auth status error:', err);
         setIsAuthorized(false);
       } else {
-        console.log('HealthKit auth status:', results);
-        // If SleepAnalysis permission is granted
+        console.log('HealthKit auth status FULL:', JSON.stringify(results, null, 2));
+        
+        // Check if permissions.read array contains value 2 (authorized)
+        // Value meanings: 0 = Not determined, 1 = Denied, 2 = Authorized, 3 = Sharing denied
+        let isAuth = false;
+        
+        if (results.permissions?.read && Array.isArray(results.permissions.read)) {
+          isAuth = results.permissions.read.includes(2);
+          console.log('Permission array:', results.permissions.read, 'Contains 2 (authorized):', isAuth);
+        }
+        
+        // Also try direct property check as fallback
         const sleepPermission = AppleHealthKit?.Constants?.Permissions?.SleepAnalysis;
-        setIsAuthorized(sleepPermission && results[sleepPermission] === 2);
+        if (!isAuth && sleepPermission && results[sleepPermission]) {
+          isAuth = results[sleepPermission] === 2;
+          console.log('Direct property check:', sleepPermission, '=', results[sleepPermission]);
+        }
+        
+        console.log('Final authorization status:', isAuth);
+        setIsAuthorized(isAuth);
       }
     });
   };
 
-  const requestPermissions = async () => {
+  const requestPermissions = () => {
     if (Platform.OS !== 'ios' || !isAvailable || !AppleHealthKit) {
-      return false;
+      return;
     }
 
-    return new Promise<boolean>((resolve) => {
-      setLoading(true);
-      
-      AppleHealthKit.initHealthKit(permissions, (error: string) => {
-        setLoading(false);
-        
-        if (error) {
-          console.log('HealthKit permission request error:', error);
-          setError('Failed to request HealthKit permissions');
-          resolve(false);
-        } else {
-          console.log('HealthKit permissions granted');
-          setIsAuthorized(true);
-          resolve(true);
-        }
-      });
+    setHasRequestedPermissions(true);
+    setLoading(true);
+
+    AppleHealthKit.initHealthKit(permissions, (error: string) => {
+      setLoading(false);
+
+      if (error) {
+        console.log('HealthKit permission request error:', error);
+        setError('Failed to request HealthKit permissions');
+      } else {
+        console.log('HealthKit permission dialog finished. Checking status...');
+        // Re-check authorization status. This will trigger a state update.
+        checkAuthorizationStatus();
+      }
     });
   };
 
@@ -182,47 +241,88 @@ export const useHealthKit = () => {
   const processSleepSamples = (samples: any[]): SleepEntry[] => {
     if (!samples || samples.length === 0) return [];
 
-    // Group samples by date (focusing on in-bed or asleep samples)
+    // Group samples by date
     const sessionsByDate = new Map<string, any[]>();
     
     samples.forEach(sample => {
-      // Only process "inBed" or "asleep" samples, ignore "awake" during sleep
-      if (sample.value === 'ASLEEP' || sample.value === 'INBED') {
-        const date = new Date(sample.startDate).toDateString();
-        if (!sessionsByDate.has(date)) {
-          sessionsByDate.set(date, []);
-        }
-        sessionsByDate.get(date)!.push(sample);
+      const date = new Date(sample.startDate).toDateString();
+      if (!sessionsByDate.has(date)) {
+        sessionsByDate.set(date, []);
       }
+      sessionsByDate.get(date)!.push(sample);
     });
 
-    // Convert to SleepEntry format
+    // Convert to SleepEntry format with stage data
     const sleepEntries: SleepEntry[] = [];
     
     sessionsByDate.forEach((sessions, dateString) => {
       if (sessions.length === 0) return;
       
-      // Find the longest sleep session for the day
-      const mainSession = sessions.reduce((longest, current) => {
-        const currentDuration = new Date(current.endDate).getTime() - new Date(current.startDate).getTime();
-        const longestDuration = new Date(longest.endDate).getTime() - new Date(longest.startDate).getTime();
-        return currentDuration > longestDuration ? current : longest;
+      // Filter to get main sleep period (exclude short naps)
+      const sleepSessions = sessions.filter(s => 
+        s.value === 'ASLEEP' || s.value === 'INBED' || 
+        s.value === 'DEEP' || s.value === 'REM' || s.value === 'CORE'
+      );
+      
+      if (sleepSessions.length === 0) return;
+      
+      // Find overall sleep period boundaries
+      let earliestStart = new Date(sleepSessions[0].startDate);
+      let latestEnd = new Date(sleepSessions[0].endDate);
+      
+      sleepSessions.forEach(session => {
+        const start = new Date(session.startDate);
+        const end = new Date(session.endDate);
+        if (start < earliestStart) earliestStart = start;
+        if (end > latestEnd) latestEnd = end;
       });
-
-      const startTime = new Date(mainSession.startDate);
-      const endTime = new Date(mainSession.endDate);
-      const duration = (endTime.getTime() - startTime.getTime()) / (1000 * 60 * 60); // hours
+      
+      // Calculate total duration and stage durations
+      const totalDuration = (latestEnd.getTime() - earliestStart.getTime()) / (1000 * 60 * 60); // hours
+      
+      // Calculate stage durations
+      const stages: SleepStageData = {
+        deep: 0,
+        rem: 0,
+        core: 0,
+        awake: 0
+      };
+      
+      sessions.forEach(session => {
+        const durationHours = (new Date(session.endDate).getTime() - new Date(session.startDate).getTime()) / (1000 * 60 * 60);
+        switch (session.value) {
+          case 'DEEP':
+            stages.deep += durationHours;
+            break;
+          case 'REM':
+            stages.rem += durationHours;
+            break;
+          case 'CORE':
+            stages.core += durationHours;
+            break;
+          case 'AWAKE':
+            stages.awake += durationHours;
+            break;
+        }
+      });
+      
+      // Round stage values
+      stages.deep = Math.round(stages.deep * 100) / 100;
+      stages.rem = Math.round(stages.rem * 100) / 100;
+      stages.core = Math.round(stages.core * 100) / 100;
+      stages.awake = Math.round(stages.awake * 100) / 100;
 
       const entry: SleepEntry = {
-        id: `healthkit-${startTime.getTime()}`,
-        date: formatDateString(startTime),
-        bedtime: formatTime(startTime),
-        wakeTime: formatTime(endTime),
-        duration: Math.round(duration * 100) / 100, // Round to 2 decimal places
-        isSelected: sleepEntries.length === 0, // Mark first (most recent) as selected
+        id: `healthkit-${earliestStart.getTime()}`,
+        date: formatDateString(earliestStart),
+        bedtime: formatTime(earliestStart),
+        wakeTime: formatTime(latestEnd),
+        duration: Math.round(totalDuration * 100) / 100,
+        isSelected: sleepEntries.length === 0,
+        stages: (stages.deep > 0 || stages.rem > 0 || stages.core > 0) ? stages : undefined
       };
 
-      sleepEntries.unshift(entry); // Add to beginning for most recent first
+      sleepEntries.unshift(entry);
     });
 
     return sleepEntries.slice(0, 7); // Return last 7 days
@@ -251,6 +351,7 @@ export const useHealthKit = () => {
     sleepData,
     loading,
     error,
+    hasRequestedPermissions,
     requestPermissions,
     fetchSleepData,
   };

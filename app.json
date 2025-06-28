@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "life2",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "newArchEnabled": false,
     "splash": {
       "image": "./assets/images/splash-icon.png",
@@ -18,12 +18,20 @@
       "bundleIdentifier": "com.hugofirefreire.life2mobile",
       "buildNumber": "4",
       "usesNonExemptEncryption": false,
+      "entitlements": {
+        "com.apple.developer.healthkit": true
+      },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocationWhenInUseUsageDescription": "This app uses location to provide location-based fitness tracking and recommendations.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "This app uses location to provide location-based fitness tracking and recommendations.",
         "NSMotionUsageDescription": "This app uses motion sensors to track your fitness activities and workouts.",
         "NSFaceIDUsageDescription": "Use Face ID to securely access your health and fitness data.",
+        "NSCameraUsageDescription": "This app uses camera to capture photos of your meals for nutrition analysis and tracking.",
+        "NSPhotoLibraryUsageDescription": "This app saves and accesses photos of your meals for nutrition tracking and analysis.",
+        "NSHealthShareUsageDescription": "This app reads sleep data from HealthKit to provide personalized health insights and tracking.",
+        "NSHealthUpdateUsageDescription": "This app writes sleep data to HealthKit to help you track your sleep patterns.",
+        "UIRequiredDeviceCapabilities": ["healthkit"],
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true,
           "NSExceptionDomains": {
@@ -46,7 +54,10 @@
       "edgeToEdgeEnabled": true,
       "permissions": [
         "INTERNET",
-        "SYSTEM_ALERT_WINDOW"
+        "SYSTEM_ALERT_WINDOW",
+        "CAMERA",
+        "WRITE_EXTERNAL_STORAGE",
+        "READ_EXTERNAL_STORAGE"
       ],
       "usesCleartextTraffic": true
     },
@@ -57,7 +68,27 @@
     },
     "plugins": [
       "expo-router",
+      "expo-dev-client",
       "expo-notifications",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "This app uses camera to capture photos of your meals for nutrition analysis and tracking."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "This app saves and accesses photos of your meals for nutrition tracking and analysis."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "This app saves and accesses photos of your meals for nutrition tracking and analysis.",
+          "savePhotosPermission": "This app saves photos of your meals for nutrition tracking and analysis."
+        }
+      ],
       [
         "react-native-health",
         {
