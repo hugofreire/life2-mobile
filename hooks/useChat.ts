@@ -28,7 +28,7 @@ export interface UseChatReturn {
   connect: () => Promise<void>;
   disconnect: () => void;
   clearMessages: () => void;
-  startNewConversation: () => void;
+  startNewConversation: () => Promise<void>;
   switchConversation: (conversationId: string) => Promise<void>;
 }
 
@@ -93,33 +93,6 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
       shouldClearMessages: !!currentConversation
     });
   }, [currentConversation, messages.length]);
-
-  // Initialize chat service
-  useEffect(() => {
-    if (!chatServiceRef.current && authToken) {
-      chatServiceRef.current = getChatService({
-        websocketUrl,
-        authToken,
-      });
-
-      // Set up event listeners and store unsubscribe functions
-      const unsubscribeConnState = chatServiceRef.current.onConnectionStateChanged(setConnectionState);
-      const unsubscribeMessage = chatServiceRef.current.onMessage(handleNewMessage);
-      const unsubscribeStream = chatServiceRef.current.onStreamingEvent(handleStreamEvent);
-      const unsubscribeError = chatServiceRef.current.onErrorOccurred(handleError);
-      
-      // Store unsubscribe functions for cleanup
-      unsubscribeFunctionsRef.current = [
-        unsubscribeConnState,
-        unsubscribeMessage,
-        unsubscribeStream,
-        unsubscribeError
-      ];
-
-      // Connect MessageQueue to ChatService
-      messageQueueRef.current.setChatService(chatServiceRef.current);
-    }
-  }, [websocketUrl, authToken]);
 
   // Auto-connect if enabled
   useEffect(() => {
@@ -244,8 +217,12 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     });
     
     // Check if this message is for the current conversation
-    if (currentConversation && message.conversationId !== currentConversation) {
-      console.log('⚠️ Ignoring message for different conversation');
+    if (!currentConversation || message.conversationId !== currentConversation) {
+      console.log('⚠️ Ignoring message for different conversation:', {
+        currentConversation,
+        messageConversationId: message.conversationId,
+        hasCurrentConversation: !!currentConversation
+      });
       return;
     }
     
@@ -279,8 +256,12 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     });
     
     // Check if this event is for the current conversation
-    if (currentConversation && event.conversationId !== currentConversation) {
-      console.log('⚠️ Ignoring stream event for different conversation');
+    if (!currentConversation || event.conversationId !== currentConversation) {
+      console.log('⚠️ Ignoring stream event for different conversation:', {
+        currentConversation,
+        eventConversationId: event.conversationId,
+        hasCurrentConversation: !!currentConversation
+      });
       return;
     }
     
@@ -288,7 +269,19 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
       case 'token':
         setIsStreaming(true);
         // Accumulate tokens instead of replacing
-        setStreamingMessage(prev => prev + (event.content || ''));
+        setStreamingMessage(prev => {
+          const newContent = prev + (event.content || '');
+          // Debug log to track token accumulation
+          if (event.content) {
+            console.log('🔤 Token received:', {
+              tokenLength: event.content.length,
+              currentLength: prev.length,
+              newLength: newContent.length,
+              tokenPreview: event.content.substring(0, 20)
+            });
+          }
+          return newContent;
+        });
         break;
         
       case 'complete':
@@ -481,14 +474,95 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     setIsLoading(false);
   }, []);
 
-  const startNewConversation = useCallback((): void => {
-    console.log('🆕 startNewConversation called');
+  const startNewConversation = useCallback(async (): Promise<void> => {
+    console.log('🆕 startNewConversation called - creating backend conversation');
     clearMessages();
-    const newConversationId = generateConversationId();
-    console.log('🆔 Setting new conversation ID:', newConversationId);
-    setCurrentConversation(newConversationId);
+    
+    try {
+      // Get auth token
+      const authToken = await AsyncStorage.getItem('authToken');
+      if (!authToken) {
+        console.error('❌ No auth token available for conversation creation');
+        return;
+      }
+
+      // Call backend API to create conversation
+      console.log('🔄 Creating conversation via API call...');
+      const response = await fetch(`${config.API_URL}/api/chat/conversations`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${authToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          title: 'Sleep Analysis Chat'
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`Failed to create conversation: ${response.status} ${response.statusText}`);
+      }
+
+      const result = await response.json();
+      console.log('✅ Backend conversation created:', result.data);
+      
+      // Use the conversation ID from the backend
+      const newConversationId = result.data.id;
+      console.log('🆔 Setting backend conversation ID:', newConversationId);
+      setCurrentConversation(newConversationId);
+      
+    } catch (error) {
+      console.error('❌ Failed to create backend conversation:', error);
+      
+      // Fallback to local ID generation if API fails
+      console.log('🔄 Falling back to local conversation ID generation...');
+      const fallbackId = generateConversationId();
+      console.log('🆔 Setting fallback conversation ID:', fallbackId);
+      setCurrentConversation(fallbackId);
+    }
   }, [clearMessages]);
 
+  // Initialize chat service
+  useEffect(() => {
+    if (!chatServiceRef.current && authToken) {
+      chatServiceRef.current = getChatService({
+        websocketUrl,
+        authToken,
+      });
+
+      // Connect MessageQueue to ChatService
+      messageQueueRef.current.setChatService(chatServiceRef.current);
+    }
+  }, [websocketUrl, authToken]);
+
+  // Set up event listeners - separate effect to update when handlers change
+  useEffect(() => {
+    if (!chatServiceRef.current) return;
+
+    // Clean up previous listeners
+    unsubscribeFunctionsRef.current.forEach(unsubscribe => {
+      try {
+        unsubscribe();
+      } catch (error) {
+        console.error('Error unsubscribing from previous chat service listeners:', error);
+      }
+    });
+
+    // Set up fresh event listeners with current handlers
+    const unsubscribeConnState = chatServiceRef.current.onConnectionStateChanged(setConnectionState);
+    const unsubscribeMessage = chatServiceRef.current.onMessage(handleNewMessage);
+    const unsubscribeStream = chatServiceRef.current.onStreamingEvent(handleStreamEvent);
+    const unsubscribeError = chatServiceRef.current.onErrorOccurred(handleError);
+    
+    // Store unsubscribe functions for cleanup
+    unsubscribeFunctionsRef.current = [
+      unsubscribeConnState,
+      unsubscribeMessage,
+      unsubscribeStream,
+      unsubscribeError
+    ];
+
+  }, [handleNewMessage, handleStreamEvent, handleError]);
 
   const addMessage = useCallback((message: Message): void => {
     console.log('📝 Adding message locally:', {
