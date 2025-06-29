@@ -56,6 +56,7 @@ export default function TestsScreen() {
   const [workoutUserLoginResult, setWorkoutUserLoginResult] = useState<string | null>(null);
   const [imageChatResult, setImageChatResult] = useState<string | null>(null);
   const [filePickerResult, setFilePickerResult] = useState<string | null>(null);
+  const [supplementResult, setSupplementResult] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isImageChatLoading, setIsImageChatLoading] = useState(false);
   const [isFilePickerLoading, setIsFilePickerLoading] = useState(false);
@@ -74,6 +75,7 @@ export default function TestsScreen() {
   const [isWorkoutSummaryLoading, setIsWorkoutSummaryLoading] = useState(false);
   const [isWorkoutHistoryLoading, setIsWorkoutHistoryLoading] = useState(false);
   const [isWorkoutUserLoginLoading, setIsWorkoutUserLoginLoading] = useState(false);
+  const [isSupplementLoading, setIsSupplementLoading] = useState(false);
   
   // Store the created conversation ID for other tests
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -1076,6 +1078,62 @@ export default function TestsScreen() {
     }
   };
 
+  const runSupplementTest = async () => {
+    setIsSupplementLoading(true);
+    setSupplementResult(null);
+    
+    try {
+      const apiUrl = config.API_URL;
+      
+      // Get auth token - check both keys used in the app
+      const authToken = await AsyncStorage.getItem('authToken');
+      const accessToken = await AsyncStorage.getItem('access_token');
+      const tokenToUse = authToken || accessToken;
+      
+      console.log('🔑 Auth token check:');
+      console.log('  - authToken:', !!authToken, authToken ? `${authToken.substring(0, 20)}...` : 'null');
+      console.log('  - access_token:', !!accessToken, accessToken ? `${accessToken.substring(0, 20)}...` : 'null');
+      console.log('  - using:', tokenToUse ? 'authToken' : 'access_token');
+      
+      if (!tokenToUse) {
+        setSupplementResult('Supplement API Failed ❌ (No auth token - run auth test first)');
+        return;
+      }
+      
+      // Also save to the key the supplement API expects
+      if (authToken && !accessToken) {
+        await AsyncStorage.setItem('access_token', authToken);
+        console.log('🔄 Copied authToken to access_token for supplement API compatibility');
+      }
+      
+      // Test supplement endpoint
+      const response = await fetch(`${apiUrl}/api/supplements?activeOnly=true`, {
+        headers: {
+          'Authorization': `Bearer ${tokenToUse}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      
+      console.log('📡 Supplement API response:', response.status, response.statusText);
+      
+      if (response.ok) {
+        const data = await response.json();
+        const supplements = data.data || data;
+        console.log('📊 Supplement data:', supplements);
+        setSupplementResult(`Supplement API ✅ (${Array.isArray(supplements) ? supplements.length : 0} supplements found)`);
+      } else {
+        const errorData = await response.json().catch(() => ({}));
+        console.error('❌ Supplement API error:', errorData);
+        setSupplementResult(`Supplement API Failed ❌ (${response.status}: ${errorData.message || response.statusText})`);
+      }
+    } catch (error) {
+      console.error('Supplement API test error:', error);
+      setSupplementResult(`Supplement API Error ❌ (${error.message || 'Connection failed'})`);
+    } finally {
+      setIsSupplementLoading(false);
+    }
+  };
+
   return (
     <ThemedView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -1477,6 +1535,32 @@ export default function TestsScreen() {
             {workoutHistoryResult && (
               <ThemedView style={[styles.resultContainer, { backgroundColor: backgroundColor === '#000' ? '#1d4ed8' : '#e8f5e8' }]}>
                 <ThemedText style={styles.resultText}>{workoutHistoryResult}</ThemedText>
+              </ThemedView>
+            )}
+          </ThemedView>
+        </ThemedView>
+        
+        <ThemedView style={styles.testSection}>
+          <ThemedText style={styles.sectionTitle}>Bio-optimization API Tests</ThemedText>
+          
+          <ThemedView style={[styles.testItem, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : '#f5f5f5' }]}>
+            <ThemedText style={styles.testName}>Supplement Management API</ThemedText>
+            <ThemedText style={styles.infoText}>
+              💊 Tests supplement CRUD operations and authentication
+            </ThemedText>
+            <TouchableOpacity 
+              style={[styles.button, isSupplementLoading && styles.buttonDisabled]} 
+              onPress={runSupplementTest}
+              disabled={isSupplementLoading}
+            >
+              <ThemedText style={styles.buttonText}>
+                {isSupplementLoading ? 'Testing...' : 'Run Supplement Test'}
+              </ThemedText>
+            </TouchableOpacity>
+            
+            {supplementResult && (
+              <ThemedView style={[styles.resultContainer, { backgroundColor: backgroundColor === '#000' ? '#1d4ed8' : '#e8f5e8' }]}>
+                <ThemedText style={styles.resultText}>{supplementResult}</ThemedText>
               </ThemedView>
             )}
           </ThemedView>
