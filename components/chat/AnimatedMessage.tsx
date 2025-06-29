@@ -1,20 +1,17 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet } from 'react-native';
 import MessageBubble from './MessageBubble';
+import { Message } from '@/types/chat';
 
 interface AnimatedMessageProps {
-  message: string;
-  isUser: boolean;
+  message: Message;
   isStreaming?: boolean;
-  timestamp: Date;
   animationDelay?: number;
 }
 
 export default function AnimatedMessage({
   message,
-  isUser,
   isStreaming = false,
-  timestamp,
   animationDelay = 0,
 }: AnimatedMessageProps) {
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -66,9 +63,7 @@ export default function AnimatedMessage({
     >
       <MessageBubble
         message={message}
-        isUser={isUser}
         isStreaming={isStreaming}
-        timestamp={timestamp}
       />
     </Animated.View>
   );

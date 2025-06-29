@@ -10,19 +10,49 @@ import { ChatStyles } from '@/styles/chat';
 import { SimpleCameraModal } from '@/components/nutrition/SimpleCameraModal';
 import { Message } from '@/types/chat';
 import { useLocalSearchParams } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function ChatScreen() {
   console.log('📱 ChatScreen component mounted/rendered');
   const scrollViewRef = useRef<ScrollView>(null);
   const [refreshing, setRefreshing] = React.useState(false);
   const [isCameraVisible, setIsCameraVisible] = useState(false);
+  const [hasCreatedConversation, setHasCreatedConversation] = useState(false);
   
   // Get conversation ID from URL parameters
-  const { conversationId } = useLocalSearchParams<{ conversationId?: string }>();
+  const { conversationId, fresh } = useLocalSearchParams<{ conversationId?: string, fresh?: string }>();
   
-  console.log('📱 ChatScreen URL params:', { conversationId });
+  console.log('📱 ChatScreen URL params:', { conversationId, fresh });
+  console.log('📱 ChatScreen render time:', new Date().toISOString());
+  
+  // Check if this is a fresh conversation request
+  const isFreshRequest = !!fresh;
+  console.log('📱 ChatScreen: Fresh conversation request:', isFreshRequest);
+
+  // Initial conversation creation effect - runs once on mount if fresh request
+  console.log('📱 ChatScreen: About to set up mount useEffect...');
+  useEffect(() => {
+    console.log('📱 ChatScreen: ✅ MOUNT useEffect IS RUNNING!');
+    
+    if (isFreshRequest && !hasCreatedConversation) {
+      console.log('📱 ChatScreen: Mount effect - fresh request detected, checking for pending message...');
+      AsyncStorage.getItem('pendingChatMessage').then(result => {
+        console.log('📱 ChatScreen: Mount effect - AsyncStorage result:', result ? 'Message found' : 'No message');
+        if (result) {
+          console.log('📱 ChatScreen: Mount effect - Found message, will trigger conversation creation');
+          // The conversation monitoring effect will handle the actual creation
+        }
+      }).catch(error => {
+        console.error('📱 ChatScreen: Mount effect - AsyncStorage error:', error);
+      });
+    } else {
+      console.log('📱 ChatScreen: Mount effect - no fresh request or already created');
+    }
+  }, []); // Only run once on mount
+  console.log('📱 ChatScreen: useEffect setup complete');
   
   // Use the chat hook for state management and WebSocket integration
+  console.log('📱 ChatScreen: About to call useChat hook...');
   const {
     messages,
     isLoading,
@@ -34,21 +64,41 @@ export default function ChatScreen() {
     startNewConversation,
     currentConversation,
     switchConversation,
+    connectionState,
+    isConnected,
   } = useChat({
-    conversationId: conversationId,
+    conversationId: isFreshRequest ? undefined : conversationId, // Don't pass conversationId for fresh requests
     autoConnect: true,
   });
+  
+  console.log('📱 ChatScreen: useChat hook result:', {
+    messagesCount: messages?.length || 0,
+    isLoading,
+    currentConversation,
+    connectionState,
+    isConnected
+  });
+  
+  // Only trigger conversation creation once when component first mounts with fresh request
+  console.log('📱 ChatScreen: Checking if fresh conversation needed...');
+  if (isFreshRequest && !currentConversation) {
+    console.log('📱 ChatScreen: Fresh request detected, will create new conversation via effect');
+  }
 
   // Debug logging for state changes
+  console.log('📱 ChatScreen: Setting up state monitoring useEffect...');
   useEffect(() => {
+    console.log('📊 ChatScreen: ✅ STATE MONITORING EFFECT IS RUNNING!');
     console.log('📊 ChatScreen state update:', {
       messagesCount: messages.length,
       isLoading,
       isStreaming,
       streamingMessageLength: streamingMessage.length,
-      streamingPreview: streamingMessage.substring(0, 100)
+      streamingPreview: streamingMessage.substring(0, 100),
+      currentConversation: currentConversation,
+      connectionState: connectionState
     });
-  }, [messages.length, isLoading, isStreaming, streamingMessage]);
+  }, [messages.length, isLoading, isStreaming, streamingMessage, currentConversation, connectionState]);
 
   // Start new conversation every time user navigates to Chat tab
   // useEffect(() => {
@@ -67,6 +117,76 @@ export default function ChatScreen() {
       }
     }
   }, [messages, isStreaming]);
+
+  // REMOVED DUPLICATE EFFECT - handled by simplified effect below
+
+  // Simplified pending message handler - try to send when conversation becomes available OR when connected
+  console.log('📱 ChatScreen: Setting up conversation monitoring useEffect...');
+  useEffect(() => {
+    console.log('📱 ChatScreen: ✅ CONVERSATION EFFECT IS RUNNING!');
+    console.log('📱 ChatScreen: SIMPLIFIED effect - currentConversation:', currentConversation, 'isConnected:', isConnected, 'fresh:', isFreshRequest);
+    
+    if (currentConversation) {
+      console.log('📱 ChatScreen: Conversation available, checking for pending message...');
+      
+      AsyncStorage.getItem('pendingChatMessage')
+        .then(async (pendingMessage) => {
+          if (pendingMessage) {
+            console.log('📱 ChatScreen: FOUND pending message, sending immediately...');
+            console.log('📱 ChatScreen: Message preview:', pendingMessage.substring(0, 100));
+            
+            // Clear first to avoid re-sending
+            await AsyncStorage.removeItem('pendingChatMessage');
+            console.log('📱 ChatScreen: Cleared AsyncStorage, now sending...');
+            
+            // Send the message
+            try {
+              await sendMessage(pendingMessage);
+              console.log('📱 ChatScreen: SUCCESS - Message sent!');
+            } catch (error) {
+              console.error('📱 ChatScreen: ERROR sending message:', error);
+            }
+          } else {
+            console.log('📱 ChatScreen: No pending message found');
+          }
+        })
+        .catch(error => {
+          console.error('📱 ChatScreen: Error checking AsyncStorage:', error);
+        });
+    } else {
+      // If no conversation exists and we have a fresh request, create one (but only once)
+      if (isFreshRequest && !hasCreatedConversation) {
+        console.log('📱 ChatScreen: No conversation but fresh request, checking for pending message...');
+        AsyncStorage.getItem('pendingChatMessage')
+          .then(async (pendingMessage) => {
+            if (pendingMessage) {
+              console.log('📱 ChatScreen: Found pending message, creating FRESH conversation...');
+              // Clear the force flag immediately and mark as created
+              await AsyncStorage.removeItem('forceFreshConversation');
+              setHasCreatedConversation(true);
+              
+              // Wait for the conversation to be created before proceeding
+              try {
+                await startNewConversation();
+                console.log('📱 ChatScreen: Fresh conversation creation completed');
+              } catch (error) {
+                console.error('📱 ChatScreen: Error starting new conversation:', error);
+                setHasCreatedConversation(false); // Reset on error
+              }
+            } else {
+              console.log('📱 ChatScreen: No pending message, no conversation needed');
+            }
+          })
+          .catch(error => {
+            console.error('📱 ChatScreen: Error checking for conversation creation:', error);
+          });
+      } else if (isFreshRequest && hasCreatedConversation && !currentConversation) {
+        console.log('📱 ChatScreen: Fresh request, already created conversation flag set, but no conversation yet - waiting...');
+      } else {
+        console.log('📱 ChatScreen: No conversation and no fresh request (or already created), waiting...');
+      }
+    }
+  }, [currentConversation, isConnected, isFreshRequest, hasCreatedConversation]); // Depend on connection state too
 
   const handleSendMessage = async (messageText: string) => {
     try {

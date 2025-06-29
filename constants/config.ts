@@ -1,14 +1,21 @@
 // Get the hostname from the current window location for dynamic API URL
 const getApiHost = () => {
-  // For iOS physical device testing, use VPN IP
-  if (typeof window !== 'undefined' && window.location.hostname !== 'localhost') {
-    return '10.8.0.3';
-  }
   if (typeof window !== 'undefined') {
     const hostname = window.location.hostname;
-    return hostname === 'localhost' ? 'localhost' : hostname;
+    console.log('📱 App Configuration: detecting hostname =', hostname);
+    
+    // If running on iOS device (not localhost), use the same host IP for API
+    if (hostname !== 'localhost') {
+      console.log('📱 Using iOS device IP for API:', hostname);
+      return hostname; // Use same IP as frontend (10.8.0.6)
+    }
+    
+    // If localhost, use localhost for API
+    return 'localhost';
   }
-  return '10.8.0.3'; // Default to VPN IP for iOS
+  
+  // Fallback for server-side rendering
+  return 'localhost';
 };
 
 const ENV = {

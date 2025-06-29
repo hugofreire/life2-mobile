@@ -4,6 +4,8 @@ import { ChatService, ConnectionState, getChatService } from '@/services/chatSer
 import { getMessageQueue } from '@/utils/messageQueue';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { config } from '@/config';
+import { MessageClassifier } from '@/utils/messageClassifier';
+import { RendererRegistry } from '@/utils/rendererRegistry';
 
 export interface UseChatOptions {
   conversationId?: string;
@@ -49,6 +51,11 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
   const [currentConversation, setCurrentConversation] = useState<string | null>(
     initialConversationId || null
   );
+
+  // Initialize RendererRegistry
+  useEffect(() => {
+    RendererRegistry.initialize();
+  }, []);
   const [authToken, setAuthToken] = useState<string | null>(providedAuthToken || null);
 
   // Refs
@@ -308,6 +315,26 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     setStreamingMessage('');
   }, []);
 
+  const handleAIFunctionResult = useCallback((data: any) => {
+    console.log('🤖 AI Function Result received in useChat:', data);
+    
+    if (MessageClassifier.isAIFunctionResult(data)) {
+      const functionResultMessage = MessageClassifier.createAIFunctionMessage(
+        data,
+        currentConversation || 'unknown'
+      );
+      
+      console.log('✨ Created AI function result message:', {
+        id: functionResultMessage.id,
+        functionName: functionResultMessage.aiFunctionResult?.functionName,
+        messageType: functionResultMessage.messageType
+      });
+      
+      // Add the AI function result message to the chat
+      setMessages(prev => [...prev, functionResultMessage]);
+    }
+  }, [currentConversation]);
+
   // Actions
   const connect = useCallback(async (): Promise<void> => {
     if (!chatServiceRef.current) return;
@@ -554,15 +581,19 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     const unsubscribeStream = chatServiceRef.current.onStreamingEvent(handleStreamEvent);
     const unsubscribeError = chatServiceRef.current.onErrorOccurred(handleError);
     
+    // 🆕 Register AI function result handler
+    chatServiceRef.current.onAIFunctionResult(handleAIFunctionResult);
+    
     // Store unsubscribe functions for cleanup
     unsubscribeFunctionsRef.current = [
       unsubscribeConnState,
       unsubscribeMessage,
       unsubscribeStream,
-      unsubscribeError
+      unsubscribeError,
+      () => chatServiceRef.current?.offAIFunctionResult(handleAIFunctionResult)
     ];
 
-  }, [handleNewMessage, handleStreamEvent, handleError]);
+  }, [handleNewMessage, handleStreamEvent, handleError, handleAIFunctionResult]);
 
   const addMessage = useCallback((message: Message): void => {
     console.log('📝 Adding message locally:', {

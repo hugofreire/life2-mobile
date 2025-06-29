@@ -35,9 +35,8 @@ function CustomDrawerContent(props: any) {
   
   const drawerItems = [
     { name: '/(drawer)/chat', label: 'Chat', icon: 'comment' },
-    { name: '/(drawer)/pillars', label: 'Pillars', icon: 'th-large' },
     { name: '/(drawer)/nutrition', label: 'Nutrition', icon: 'cutlery' },
-    { name: '/(drawer)/workout', label: 'Workout', icon: 'trophy' },
+    { name: '/workout-program', label: 'Workout', icon: 'trophy' },
     { name: '/(drawer)/sleep', label: 'Sleep', icon: 'moon-o' },
     { name: '/(drawer)/bio-optimization', label: 'Bio Optimization', icon: 'heartbeat' },
     { name: '/(drawer)/settings', label: 'Settings', icon: 'cog' },

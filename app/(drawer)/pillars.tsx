@@ -15,7 +15,7 @@ interface Pillar {
 const pillars: Pillar[] = [
   { id: '1', name: 'Sleep', icon: 'moon-o', color: '#5B9BD5', isPremium: false, route: '/sleep' },
   { id: '2', name: 'Exercise', icon: 'heartbeat', color: '#90C695', isPremium: false, route: '/exercise' },
-  { id: '3', name: 'Nutrition', icon: 'cutlery', color: '#F4A460', isPremium: true, route: '/nutrition' },
+  { id: '3', name: 'Nutrition', icon: 'cutlery', color: '#F4A460', isPremium: false, route: '/nutrition' },
   { id: '4', name: 'Emotional Health', icon: 'smile-o', color: '#9370DB', isPremium: true, route: '/emotional-health' },
   { id: '5', name: 'Bio-Optimization', icon: 'flask', color: '#FF6B6B', isPremium: true, route: '/bio-optimization' },
 ];
@@ -28,6 +28,8 @@ export default function PillarsScreen() {
       router.push('/sleep');
     } else if (pillar.route === '/exercise') {
       router.push('/workout-program');
+    } else if (pillar.route === '/nutrition') {
+      router.push('/nutrition');
     } else if (pillar.route === '/bio-optimization') {
       router.push('/bio-optimization');
     } else if (pillar.isPremium) {

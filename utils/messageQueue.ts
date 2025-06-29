@@ -7,6 +7,7 @@ export interface QueuedMessage {
   conversationId: string;
   timestamp: Date;
   retryCount: number;
+  images?: Array<{base64: string, mimeType: string}>;
 }
 
 export class MessageQueue {
@@ -27,13 +28,14 @@ export class MessageQueue {
   }
 
   // Add message to queue
-  enqueue(message: string, conversationId: string): string {
+  enqueue(message: string, conversationId: string, images?: Array<{base64: string, mimeType: string}>): string {
     const queuedMessage: QueuedMessage = {
       id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
       message,
       conversationId,
       timestamp: new Date(),
       retryCount: 0,
+      images,
     };
 
     this.queue.push(queuedMessage);
@@ -116,11 +118,12 @@ export class MessageQueue {
       messageId: queuedMessage.id,
       conversationId: queuedMessage.conversationId,
       messagePreview: queuedMessage.message.substring(0, 30) + '...',
-      retryCount: queuedMessage.retryCount
+      retryCount: queuedMessage.retryCount,
+      hasImages: !!queuedMessage.images && queuedMessage.images.length > 0
     });
 
-    // Send message via ChatService
-    await this.chatService.sendMessage(queuedMessage.message, queuedMessage.conversationId);
+    // Send message via ChatService with images if available
+    await this.chatService.sendMessage(queuedMessage.message, queuedMessage.conversationId, queuedMessage.images);
   }
 
   private delay(ms: number): Promise<void> {

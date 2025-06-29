@@ -1,219 +1,36 @@
-import { StyleSheet, ScrollView, TouchableOpacity, Dimensions } from 'react-native';
+import { StyleSheet, ScrollView, TouchableOpacity, Dimensions, ActivityIndicator } from 'react-native';
 import { Text, View, useThemeColor } from '@/components/Themed';
 import { FontAwesome } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getExerciseApi, WorkoutProgram as ApiWorkoutProgram, WeeklySchedule as ApiWeeklySchedule, WorkoutSession } from '@/services/exerciseApi';
 
 const { width } = Dimensions.get('window');
 
-// Types matching backend schema from backend-exercise-tasklist.md
-interface ExerciseGroup {
-  id: string;
-  type: 'SUPERSET' | 'STRAIGHT_SETS' | 'CIRCUIT';
-  rounds: number;
-  exercises: TemplateExercise[];
+// Enhanced UI interfaces that extend API types
+interface UIWeeklySchedule extends ApiWeeklySchedule {
+  status: 'completed' | 'today' | 'pending' | 'active';
 }
 
-interface TemplateExercise {
-  id: string;
-  exerciseName: string;
-  reps: string;
-  notes?: string;
-}
-
-interface WorkoutTemplate {
-  id: string;
-  name: string;
-  estimatedDuration: number;
-  focus: string;
-  exerciseGroups: ExerciseGroup[];
-}
-
-interface WeeklySchedule {
-  dayOfWeek: number; // 1=Monday, 7=Sunday
-  workoutTemplate: WorkoutTemplate | null;
-  isRestDay: boolean;
-  status: 'completed' | 'today' | 'pending';
-}
-
-interface WorkoutProgram {
-  id: string;
-  name: string;
-  description: string;
+interface UIWorkoutProgram extends ApiWorkoutProgram {
   currentWeek: number;
   totalWeeks: number;
-  weeklySchedule: WeeklySchedule[];
+  weeklySchedule: UIWeeklySchedule[];
 }
 
-// Mock data based on user's example
-const mockWorkoutTemplates: { [key: string]: WorkoutTemplate } = {
-  'upper-1': {
-    id: 'upper-1',
-    name: 'Upper Body 1',
-    estimatedDuration: 35,
-    focus: 'Push/pull heavy then moderate',
-    exerciseGroups: [
-      {
-        id: 'ub1-g1',
-        type: 'SUPERSET',
-        rounds: 4,
-        exercises: [
-          { id: 'ub1-e1', exerciseName: 'Bench Press', reps: '5-8' },
-          { id: 'ub1-e2', exerciseName: 'Supinated Chin-ups', reps: '5-8' }
-        ]
-      },
-      {
-        id: 'ub1-g2',
-        type: 'SUPERSET',
-        rounds: 3,
-        exercises: [
-          { id: 'ub1-e3', exerciseName: 'Dumbbell Incline Press', reps: '10-12' },
-          { id: 'ub1-e4', exerciseName: 'Seated Row', reps: '10-12' }
-        ]
-      }
-    ]
-  },
-  'lower-1': {
-    id: 'lower-1',
-    name: 'Lower Body 1 + Core',
-    estimatedDuration: 35,
-    focus: 'Hinge and quad balance',
-    exerciseGroups: [
-      {
-        id: 'lb1-g1',
-        type: 'SUPERSET',
-        rounds: 4,
-        exercises: [
-          { id: 'lb1-e1', exerciseName: 'Back Squat', reps: '5-8' },
-          { id: 'lb1-e2', exerciseName: 'Hanging Knee Raises', reps: '12-15' }
-        ]
-      },
-      {
-        id: 'lb1-g2',
-        type: 'SUPERSET',
-        rounds: 3,
-        exercises: [
-          { id: 'lb1-e3', exerciseName: 'Romanian Deadlift', reps: '8-10' },
-          { id: 'lb1-e4', exerciseName: 'Reverse Lunges', reps: '10-12', notes: 'per leg' }
-        ]
-      }
-    ]
-  },
-  'bike-hiit': {
-    id: 'bike-hiit',
-    name: 'Bike HIIT',
-    estimatedDuration: 38,
-    focus: 'Aerobic power',
-    exerciseGroups: [
-      {
-        id: 'hiit-g1',
-        type: 'CIRCUIT',
-        rounds: 1,
-        exercises: [
-          { id: 'hiit-e1', exerciseName: 'Norwegian 4x4 protocol', reps: 'Zone 5 intensity', notes: '5 min warm-up and cool-down' }
-        ]
-      }
-    ]
-  },
-  'upper-2': {
-    id: 'upper-2',
-    name: 'Upper Body 2',
-    estimatedDuration: 35,
-    focus: 'Shoulder health and arms',
-    exerciseGroups: [
-      {
-        id: 'ub2-g1',
-        type: 'SUPERSET',
-        rounds: 4,
-        exercises: [
-          { id: 'ub2-e1', exerciseName: 'Overhead Press', reps: '5-8' },
-          { id: 'ub2-e2', exerciseName: 'Pendlay Row', reps: '5-8' }
-        ]
-      },
-      {
-        id: 'ub2-g2',
-        type: 'CIRCUIT',
-        rounds: 3,
-        exercises: [
-          { id: 'ub2-e3', exerciseName: 'Cable Fly', reps: '12' },
-          { id: 'ub2-e4', exerciseName: 'Face Pulls', reps: '15' },
-          { id: 'ub2-e5', exerciseName: 'Dumbbell Curls', reps: '10' }
-        ]
-      }
-    ]
-  },
-  'lower-2': {
-    id: 'lower-2',
-    name: 'Lower Body 2 + Calves',
-    estimatedDuration: 35,
-    focus: 'Posterior chain emphasis',
-    exerciseGroups: [
-      {
-        id: 'lb2-g1',
-        type: 'SUPERSET',
-        rounds: 4,
-        exercises: [
-          { id: 'lb2-e1', exerciseName: 'Trap Bar Deadlift', reps: '5-6' },
-          { id: 'lb2-e2', exerciseName: 'Bulgarian Split Squats', reps: '8-10', notes: 'per leg' }
-        ]
-      },
-      {
-        id: 'lb2-g2',
-        type: 'SUPERSET',
-        rounds: 3,
-        exercises: [
-          { id: 'lb2-e3', exerciseName: 'Seated Calf Raises', reps: '12-15' },
-          { id: 'lb2-e4', exerciseName: 'Plank holds', reps: '45 seconds' }
-        ]
-      }
-    ]
-  },
-  'recovery': {
-    id: 'recovery',
-    name: 'Easy Recovery',
-    estimatedDuration: 30,
-    focus: 'Active recovery',
-    exerciseGroups: [
-      {
-        id: 'rec-g1',
-        type: 'STRAIGHT_SETS',
-        rounds: 1,
-        exercises: [
-          { id: 'rec-e1', exerciseName: 'Easy bike ride or spin', reps: 'Zone 2', notes: 'with mobility work' }
-        ]
-      }
-    ]
-  }
-};
+
+// Helper function to get day of week correctly (Monday = 1, Sunday = 7)
 
 const getCurrentDayOfWeek = (): number => {
   const today = new Date();
   return today.getDay() === 0 ? 7 : today.getDay(); // Convert Sunday=0 to Sunday=7
 };
 
-const mockWeeklySchedule: WeeklySchedule[] = [
-  { dayOfWeek: 1, workoutTemplate: mockWorkoutTemplates['upper-1'], isRestDay: false, status: 'completed' },
-  { dayOfWeek: 2, workoutTemplate: mockWorkoutTemplates['lower-1'], isRestDay: false, status: 'completed' },
-  { dayOfWeek: 3, workoutTemplate: mockWorkoutTemplates['bike-hiit'], isRestDay: false, status: 'today' },
-  { dayOfWeek: 4, workoutTemplate: mockWorkoutTemplates['upper-2'], isRestDay: false, status: 'pending' },
-  { dayOfWeek: 5, workoutTemplate: mockWorkoutTemplates['lower-2'], isRestDay: false, status: 'pending' },
-  { dayOfWeek: 6, workoutTemplate: mockWorkoutTemplates['recovery'], isRestDay: false, status: 'pending' },
-  { dayOfWeek: 7, workoutTemplate: null, isRestDay: true, status: 'pending' },
-];
-
-const mockProgram: WorkoutProgram = {
-  id: 'upper-lower-hiit',
-  name: 'Upper/Lower + HIIT Split',
-  description: 'A balanced 6-day program focusing on strength and cardiovascular fitness',
-  currentWeek: 1,
-  totalWeeks: 4,
-  weeklySchedule: mockWeeklySchedule
-};
-
 const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 interface DayCardProps {
-  schedule: WeeklySchedule;
+  schedule: UIWeeklySchedule;
   dayName: string;
   onPress: () => void;
 }
@@ -223,6 +40,7 @@ const DayCard = ({ schedule, dayName, onPress }: DayCardProps) => {
   
   const getStatusIcon = () => {
     if (schedule.status === 'completed') return '✅';
+    if (schedule.status === 'active') return '🔥';  // Active workout session
     if (schedule.status === 'today') return '⭕';
     if (schedule.isRestDay) return '🛌';
     return '⬜';
@@ -230,6 +48,7 @@ const DayCard = ({ schedule, dayName, onPress }: DayCardProps) => {
 
   const getCardStyle = () => {
     if (schedule.status === 'completed') return styles.dayCardCompleted;
+    if (schedule.status === 'active') return styles.dayCardActive;    // New active style
     if (schedule.status === 'today') return styles.dayCardToday;
     return styles.dayCardPending;
   };
@@ -253,10 +72,10 @@ const DayCard = ({ schedule, dayName, onPress }: DayCardProps) => {
       ) : (
         <>
           <Text style={styles.workoutName} numberOfLines={2}>
-            {schedule.workoutTemplate?.name}
+            {schedule.workoutTemplate?.name || 'Workout'}
           </Text>
           <Text style={styles.workoutDuration}>
-            {schedule.workoutTemplate?.estimatedDuration} min
+            {schedule.workoutTemplate?.estimatedMinutes || '30'} min
           </Text>
         </>
       )}
@@ -267,24 +86,207 @@ const DayCard = ({ schedule, dayName, onPress }: DayCardProps) => {
 export default function WorkoutProgramScreen() {
   const router = useRouter();
   const backgroundColor = useThemeColor({}, 'background');
-  const [program] = useState<WorkoutProgram>(mockProgram);
+  const exerciseApi = getExerciseApi();
   
-  const todaySchedule = program.weeklySchedule.find(s => s.status === 'today');
-  const completedWorkouts = program.weeklySchedule.filter(s => s.status === 'completed').length;
-  const totalWorkouts = program.weeklySchedule.filter(s => !s.isRestDay).length;
-
-  const handleDayPress = (schedule: WeeklySchedule) => {
-    if (schedule.isRestDay) return;
-    
-    // Navigate to individual workout session
-    router.push('/workout-session');
-  };
-
-  const handleStartTodayWorkout = () => {
-    if (todaySchedule) {
-      router.push('/workout-session');
+  // State management
+  const [program, setProgram] = useState<UIWorkoutProgram | null>(null);
+  const [activeSession, setActiveSession] = useState<WorkoutSession | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  
+  // Load workout program data on component mount
+  useEffect(() => {
+    loadWorkoutProgram();
+  }, []);
+  
+  const loadWorkoutProgram = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      
+      console.log('🏋️ Starting loadWorkoutProgram...');
+      
+      // Debug: Check auth token first
+      const authToken = await AsyncStorage.getItem('authToken');
+      console.log('🔑 Auth token exists:', !!authToken);
+      
+      // Get current active program with detailed logging
+      console.log('📞 Calling exerciseApi.getCurrentProgram()...');
+      const currentProgram = await exerciseApi.getCurrentProgram();
+      console.log('📋 getCurrentProgram result:', currentProgram);
+      
+      if (!currentProgram) {
+        console.warn('⚠️ No active workout program found');
+        setError('No active workout program found. Please create a workout program first or contact support if you believe this is an error.');
+        return;
+      }
+      
+      // Get weekly schedule for the program
+      let weeklySchedule = await exerciseApi.getWeeklySchedule(currentProgram.id);
+      
+      // If no weekly schedule exists, create a fallback schedule from workout templates
+      if (!weeklySchedule || weeklySchedule.length === 0) {
+        console.log('No weekly schedule found, fetching workout templates for fallback');
+        console.log('📞 Calling exerciseApi.getWorkoutTemplates()...');
+        const templates = await exerciseApi.getWorkoutTemplates(currentProgram.id);
+        console.log('📋 getWorkoutTemplates result:', templates);
+        
+        // Create a simple fallback schedule mapping templates to consecutive days
+        weeklySchedule = templates.map((template, index) => ({
+          id: `fallback-${index}`,
+          workoutProgramId: currentProgram.id,
+          workoutTemplateId: template.id,
+          dayOfWeek: (index % 6) + 1, // Monday=1 to Saturday=6, cycle through
+          activeFrom: new Date().toISOString(),
+          activeTo: null,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          workoutProgram: {
+            id: currentProgram.id,
+            name: currentProgram.name,
+          },
+          workoutTemplate: {
+            id: template.id,
+            name: template.name,
+            estimatedMinutes: template.estimatedMinutes,
+            targetIntensity: null,
+          },
+          isRestDay: false,
+        }));
+        
+        // Add Sunday as rest day if we have less than 7 days
+        if (weeklySchedule.length < 7) {
+          weeklySchedule.push({
+            id: 'fallback-rest',
+            workoutProgramId: currentProgram.id,
+            workoutTemplateId: null,
+            dayOfWeek: 7, // Sunday
+            activeFrom: new Date().toISOString(),
+            activeTo: null,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            workoutProgram: {
+              id: currentProgram.id,
+              name: currentProgram.name,
+            },
+            workoutTemplate: null,
+            isRestDay: true,
+          });
+        }
+      }
+      
+      // Get active session to determine current workout status
+      console.log('📞 Calling exerciseApi.getActiveSession()...');
+      const activeWorkoutSession = await exerciseApi.getActiveSession();
+      console.log('📋 getActiveSession result:', activeWorkoutSession);
+      setActiveSession(activeWorkoutSession);
+      
+      // Transform schedule to include status based on current day and active session
+      console.log('🗓️ Starting schedule transformation...');
+      const today = new Date();
+      const currentDayOfWeek = today.getDay() === 0 ? 7 : today.getDay(); // Convert Sunday (0) to 7
+      console.log('📅 Current day of week:', currentDayOfWeek);
+      console.log('📋 Weekly schedule to process:', weeklySchedule);
+      
+      const enhancedSchedule: UIWeeklySchedule[] = weeklySchedule.map(schedule => {
+        let status: 'completed' | 'today' | 'pending' | 'active' = 'pending';
+        
+        if (schedule.dayOfWeek === currentDayOfWeek) {
+          if (activeWorkoutSession && 
+              activeWorkoutSession.workoutTemplateId === schedule.workoutTemplate?.id) {
+            status = 'active'; // Currently in progress
+          } else {
+            status = 'today'; // Available for today
+          }
+        } else if (schedule.dayOfWeek < currentDayOfWeek) {
+          // Past days - check if they have completed sessions (simplified for now)
+          status = 'pending'; // TODO: Check actual completion status from database
+        }
+        
+        return {
+          ...schedule,
+          status
+        };
+      });
+      
+      // Create enhanced program object
+      const enhancedProgram: UIWorkoutProgram = {
+        ...currentProgram,
+        currentWeek: 1, // TODO: Calculate actual current week
+        totalWeeks: 8,  // TODO: Get from program settings
+        weeklySchedule: enhancedSchedule
+      };
+      
+      console.log('✅ Enhanced program ready:', enhancedProgram);
+      setProgram(enhancedProgram);
+      console.log('🎉 loadWorkoutProgram completed successfully!');
+    } catch (err) {
+      console.error('Error loading workout program:', err);
+      
+      // Check if it's an authentication error
+      if (err.message && err.message.includes('Authentication failed')) {
+        setError('Your session has expired. Please log in again.');
+        // Optionally redirect to login screen
+        // router.push('/auth/login');
+      } else {
+        setError('Failed to load workout program. Please try again.');
+      }
+    } finally {
+      setLoading(false);
     }
   };
+  
+  const handleDayPress = async (schedule: UIWeeklySchedule) => {
+    if (schedule.isRestDay) return;
+    
+    if (schedule.status === 'active' && activeSession) {
+      // Navigate to existing active session
+      router.push(`/workout-session?sessionId=${activeSession.id}`);
+    } else if (schedule.workoutTemplate?.id) {
+      // Navigate to create new session with template ID
+      router.push(`/workout-session?templateId=${schedule.workoutTemplate.id}`);
+    }
+  };
+
+  const handleStartTodayWorkout = async () => {
+    const todaySchedule = program?.weeklySchedule.find(s => s.status === 'today' || s.status === 'active');
+    
+    if (todaySchedule?.status === 'active' && activeSession) {
+      // Continue existing active session
+      router.push(`/workout-session?sessionId=${activeSession.id}`);
+    } else if (todaySchedule?.workoutTemplate) {
+      // Start new session with template ID
+      router.push(`/workout-session?templateId=${todaySchedule.workoutTemplate.id}`);
+    }
+  };
+  
+  // Loading state
+  if (loading) {
+    return (
+      <View style={[styles.container, styles.centerContent]}>
+        <ActivityIndicator size="large" color="#5B9BD5" />
+        <Text style={styles.loadingText}>Loading workout program...</Text>
+      </View>
+    );
+  }
+  
+  // Error state
+  if (error || !program) {
+    return (
+      <View style={[styles.container, styles.centerContent]}>
+        <FontAwesome name="exclamation-circle" size={60} color="#999" />
+        <Text style={styles.errorText}>{error || 'No workout program found'}</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={loadWorkoutProgram}>
+          <Text style={styles.retryButtonText}>Retry</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+  
+  // Calculate stats
+  const todaySchedule = program.weeklySchedule.find(s => s.status === 'today' || s.status === 'active');
+  const completedWorkouts = program.weeklySchedule.filter(s => s.status === 'completed').length;
+  const totalWorkouts = program.weeklySchedule.filter(s => !s.isRestDay).length;
 
   return (
     <ScrollView style={styles.container}>
@@ -328,20 +330,34 @@ export default function WorkoutProgramScreen() {
       {/* Today's Workout */}
       {todaySchedule && !todaySchedule.isRestDay && (
         <View style={[styles.todaySection, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : 'white' }]}>
-          <Text style={styles.sectionTitle}>Today's Workout</Text>
+          <Text style={styles.sectionTitle}>
+            {todaySchedule.status === 'active' ? 'Active Workout' : 'Today\'s Workout'}
+          </Text>
           <View style={styles.todayWorkoutCard}>
             <View style={styles.todayWorkoutInfo}>
-              <Text style={styles.todayWorkoutName}>{todaySchedule.workoutTemplate?.name}</Text>
+              <Text style={styles.todayWorkoutName}>{todaySchedule.workoutTemplate?.name || 'Today\'s Workout'}</Text>
               <Text style={styles.todayWorkoutDetails}>
-                {todaySchedule.workoutTemplate?.estimatedDuration} min • {todaySchedule.workoutTemplate?.focus}
+                {todaySchedule.workoutTemplate?.estimatedMinutes || '30'} min
+                {todaySchedule.workoutTemplate?.targetIntensity && ` • ${todaySchedule.workoutTemplate.targetIntensity} intensity`}
+                {todaySchedule.status === 'active' && ' • IN PROGRESS'}
               </Text>
             </View>
             <TouchableOpacity 
-              style={styles.startWorkoutButton}
+              style={[
+                styles.startWorkoutButton,
+                todaySchedule.status === 'active' && styles.continueWorkoutButton
+              ]}
               onPress={handleStartTodayWorkout}
             >
-              <FontAwesome name="play" size={16} color="white" style={styles.playIcon} />
-              <Text style={styles.startWorkoutText}>Start Workout</Text>
+              <FontAwesome 
+                name={todaySchedule.status === 'active' ? 'play-circle' : 'play'} 
+                size={16} 
+                color="white" 
+                style={styles.playIcon} 
+              />
+              <Text style={styles.startWorkoutText}>
+                {todaySchedule.status === 'active' ? 'Continue Workout' : 'Start Workout'}
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -371,6 +387,46 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#f8f9fa',
+  },
+  centerContent: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  loadingText: {
+    fontSize: 16,
+    color: '#666',
+    marginTop: 12,
+  },
+  errorText: {
+    fontSize: 16,
+    color: '#d32f2f',
+    textAlign: 'center',
+    marginTop: 12,
+    marginBottom: 20,
+  },
+  emptyText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#666',
+    marginTop: 12,
+  },
+  emptySubtext: {
+    fontSize: 14,
+    color: '#999',
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  retryButton: {
+    backgroundColor: '#5B9BD5',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 20,
+  },
+  retryButtonText: {
+    color: 'white',
+    fontSize: 16,
+    fontWeight: '600',
   },
   header: {
     paddingTop: 50,
@@ -435,6 +491,11 @@ const styles = StyleSheet.create({
   dayCardCompleted: {
     borderWidth: 2,
     borderColor: '#90C695',
+  },
+  dayCardActive: {
+    borderWidth: 2,
+    borderColor: '#FF6B35',
+    backgroundColor: '#FFF3E0',
   },
   dayCardToday: {
     borderWidth: 2,
@@ -504,6 +565,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderRadius: 25,
+  },
+  continueWorkoutButton: {
+    backgroundColor: '#FF6B35',
   },
   playIcon: {
     marginRight: 8,

@@ -11,12 +11,14 @@ import { Ionicons } from '@expo/vector-icons';
 
 interface ChatInputProps {
   onSendMessage: (message: string) => void;
+  onCameraPress?: () => void;
   isLoading: boolean;
   placeholder?: string;
 }
 
 export default function ChatInput({ 
   onSendMessage, 
+  onCameraPress,
   isLoading, 
   placeholder = "Ask me anything..." 
 }: ChatInputProps) {
@@ -51,6 +53,23 @@ export default function ChatInput({
             onSubmitEditing={handleSend}
             blurOnSubmit={false}
           />
+          
+          {/* Camera Button */}
+          {onCameraPress && (
+            <TouchableOpacity
+              style={styles.cameraButton}
+              onPress={onCameraPress}
+              disabled={isLoading}
+            >
+              <Ionicons 
+                name="camera" 
+                size={20} 
+                color={isLoading ? "#CCCCCC" : "#007AFF"} 
+              />
+            </TouchableOpacity>
+          )}
+          
+          {/* Send Button */}
           <TouchableOpacity
             style={[
               styles.sendButton,
@@ -117,5 +136,14 @@ const styles = StyleSheet.create({
   },
   sendButtonInactive: {
     backgroundColor: '#E5E5EA',
+  },
+  cameraButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+    backgroundColor: '#F2F2F7',
   },
 });

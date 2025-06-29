@@ -22,6 +22,7 @@ export class ChatService {
   private onMessageReceivedListeners: ((message: Message) => void)[] = [];
   private onStreamEventListeners: ((event: ChatStreamEvent) => void)[] = [];
   private onErrorListeners: ((error: string) => void)[] = [];
+  private aiFunctionResultHandlers: ((data: any) => void)[] = [];
 
   constructor(config: ChatServiceConfig) {
     this.config = {
@@ -321,52 +322,21 @@ export class ChatService {
               dataPreview: result.result?.data
             });
             
-            // Log specific data types
+            // Log specific data types (keeping existing logging)
             if (result.functionName === 'get_workout_templates' && result.result?.data?.templates) {
               console.log('📝 Template data:', {
-                count: result.result.data.templates.length,
-                templates: result.result.data.templates.map((t: any) => ({
-                  id: t.id,
-                  name: t.name,
-                  exerciseCount: t.exercises?.length || 0
-                }))
+                count: result.result.data.count,
+                templates: result.result.data.templates
               });
             }
-            
-            if (result.functionName === 'get_workout_programs' && result.result?.data?.programs) {
-              console.log('📋 Program data:', {
-                count: result.result.data.programs.length,
-                programs: result.result.data.programs.map((p: any) => ({
-                  id: p.id,
-                  name: p.name,
-                  active: p.active,
-                  workoutCount: p.workouts?.length || 0
-                }))
-              });
-            }
-            
-            if (result.functionName === 'get_user_exercises' && result.result?.data?.exercises) {
-              console.log('💪 Exercise data:', {
-                count: result.result.data.exercises.length,
-                exercises: result.result.data.exercises.map((e: any) => ({
-                  id: e.id,
-                  name: e.name,
-                  category: e.category,
-                  muscleGroups: e.muscleGroups
-                }))
-              });
-            }
-            
-            if (result.functionName === 'get_workout_sessions' && result.result?.data?.sessions) {
-              console.log('📅 Session data:', {
-                count: result.result.data.sessions.length,
-                sessions: result.result.data.sessions.map((s: any) => ({
-                  id: s.id,
-                  date: s.date,
-                  completed: s.completed,
-                  templateName: s.template?.name || 'Unknown'
-                }))
-              });
+          });
+          
+          // 🔄 UPDATED: Route to AI function result handlers instead of just logging
+          this.aiFunctionResultHandlers.forEach(handler => {
+            try {
+              handler(data);
+            } catch (error) {
+              console.error('Error in AI function result handler:', error);
             }
           });
         } else {
@@ -497,6 +467,16 @@ export class ChatService {
         }
       }, index * 150); // 150ms delay between words
     });
+  }
+
+  onAIFunctionResult(handler: (data: any) => void): void {
+    this.aiFunctionResultHandlers.push(handler);
+  }
+  
+  offAIFunctionResult(handler: (data: any) => void): void {
+    this.aiFunctionResultHandlers = this.aiFunctionResultHandlers.filter(
+      h => h !== handler
+    );
   }
 
   private attemptReconnect(): void {

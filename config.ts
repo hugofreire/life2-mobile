@@ -11,22 +11,32 @@ interface Config {
   IS_DEVELOPMENT: boolean;
 }
 
+// Get the hostname from the current window location for dynamic API URL
+const getApiHost = () => {
+  if (typeof window !== 'undefined') {
+    const hostname = window.location.hostname;
+    return hostname === 'localhost' ? 'localhost' : hostname;
+  }
+  return 'localhost';
+};
+
 const getConfig = (): Config => {
   // For standalone builds (physical device testing)
   if (isStandalone) {
     return {
-      API_URL: 'http://your-local-ip:3001', // Replace with your computer's IP address
-      WEBSOCKET_URL: 'http://your-local-ip:3001',
+      API_URL: 'http://10.8.0.3:3001', // Your VPN IP address
+      WEBSOCKET_URL: 'http://10.8.0.3:3001',
       IS_STANDALONE: true,
       IS_DEVELOPMENT: isDevelopment,
     };
   }
 
-  // For Expo Go / development builds
+  // For Expo Go / development builds - use dynamic host detection
   if (isDevelopment) {
+    const apiHost = getApiHost();
     return {
-      API_URL: 'http://localhost:3001',
-      WEBSOCKET_URL: 'http://localhost:3001',
+      API_URL: `http://${apiHost}:3001`,
+      WEBSOCKET_URL: `http://${apiHost}:3001`,
       IS_STANDALONE: false,
       IS_DEVELOPMENT: true,
     };

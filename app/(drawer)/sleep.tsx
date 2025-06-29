@@ -3,8 +3,13 @@ import { Text, View, useThemeColor } from '@/components/Themed';
 import { FontAwesome } from '@expo/vector-icons';
 import { useHealthKit, SleepEntry, SleepStageData } from '@/hooks/useHealthKit';
 import { useEffect, useState } from 'react';
+import { router } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const { width } = Dimensions.get('window');
+
+// Debug logging control - set to false to disable verbose logs
+const ENABLE_VERBOSE_LOGS = false;
 
 
 const mockSleepData: SleepEntry[] = [
@@ -76,33 +81,49 @@ export default function SleepScreen() {
   const [showPermissionPrompt, setShowPermissionPrompt] = useState(false);
 
   useEffect(() => {
-    console.log('Sleep screen - Platform:', Platform.OS, 'isAvailable:', isAvailable, 'isAuthorized:', isAuthorized, 'hasRequestedPermissions:', hasRequestedPermissions);
+    if (ENABLE_VERBOSE_LOGS) {
+      console.log('Sleep screen - Platform:', Platform.OS, 'isAvailable:', isAvailable, 'isAuthorized:', isAuthorized, 'hasRequestedPermissions:', hasRequestedPermissions);
+    }
     
     if (Platform.OS === 'ios' && isAvailable) {
       if (isAuthorized) {
-        console.log('Fetching HealthKit sleep data...');
+        if (ENABLE_VERBOSE_LOGS) {
+          console.log('Fetching HealthKit sleep data...');
+        }
         setShowPermissionPrompt(false);
         fetchSleepData().then(data => {
-          console.log('HealthKit data received:', data.length, 'entries');
+          if (ENABLE_VERBOSE_LOGS) {
+            console.log('HealthKit data received:', data.length, 'entries');
+            console.log('🛏️ HealthKit Sleep Data JSON:', JSON.stringify(data, null, 2));
+          }
           if (data.length > 0) {
             setDisplayData(data);
           }
         });
       } else if (!hasRequestedPermissions) {
-        console.log('HealthKit not authorized and no permissions requested yet, showing permission prompt');
+        if (ENABLE_VERBOSE_LOGS) {
+          console.log('HealthKit not authorized and no permissions requested yet, showing permission prompt');
+        }
         setShowPermissionPrompt(true);
       } else {
-        console.log('HealthKit permissions were requested but denied, hiding prompt');
+        if (ENABLE_VERBOSE_LOGS) {
+          console.log('HealthKit permissions were requested but denied, hiding prompt');
+        }
         setShowPermissionPrompt(false);
       }
     } else {
-      console.log('HealthKit not available - using mock data');
+      if (ENABLE_VERBOSE_LOGS) {
+        console.log('HealthKit not available - using mock data');
+      }
       setShowPermissionPrompt(false);
     }
   }, [isAvailable, isAuthorized, hasRequestedPermissions]);
 
   useEffect(() => {
     if (sleepData.length > 0) {
+      if (ENABLE_VERBOSE_LOGS) {
+        console.log('🛏️ Sleep Data JSON:', JSON.stringify(sleepData, null, 2));
+      }
       setDisplayData(sleepData);
     }
   }, [sleepData]);
@@ -119,9 +140,106 @@ export default function SleepScreen() {
   const minutes = Math.round((currentSleep.duration - hours) * 60);
   const vsTarget = currentSleep.duration - targetHours;
   const vsTargetMinutes = Math.round(Math.abs(vsTarget) * 60);
-  
-  // Generate chart data from current display data
-  const chartData = displayData.slice(0, 7).reverse().map(entry => entry.duration);
+
+  // Generate separate arrays for bar graph and list to avoid mutation
+  const chartDataForBars = displayData.slice(0, 7).reverse(); // Oldest to newest for bar graph
+  const listData = displayData.slice(0, 4); // Newest to oldest for list
+
+  // Function to serialize current sleep context for AI chat
+  const createSleepContextJSON = () => {
+    const last7Days = chartDataForBars.slice(-7);
+    const averageDuration = last7Days.reduce((sum, entry) => sum + entry.duration, 0) / last7Days.length;
+    const hasStageData = displayData.some(entry => entry.stages);
+    
+    const sleepContext = {
+      metadata: {
+        timestamp: new Date().toISOString(),
+        dataSource: Platform.OS === 'ios' && isAvailable && isAuthorized ? 'HealthKit' : 'Sample Data',
+        targetSleepHours: targetHours,
+        hasStageData: hasStageData
+      },
+      currentNight: {
+        date: currentSleep.date,
+        duration: {
+          hours: hours,
+          minutes: minutes,
+          total: currentSleep.duration
+        },
+        schedule: {
+          bedtime: currentSleep.bedtime,
+          wakeTime: currentSleep.wakeTime
+        },
+        vsTarget: {
+          difference: vsTarget,
+          differenceMinutes: vsTargetMinutes,
+          status: vsTarget >= 0 ? 'above' : 'below'
+        },
+        stages: currentSleep.stages ? {
+          deep: `${currentSleep.stages.deep}h`,
+          rem: `${currentSleep.stages.rem}h`,
+          core: `${currentSleep.stages.core}h`,
+          awake: `${currentSleep.stages.awake}h`
+        } : null
+      },
+      weeklyPattern: {
+        averageDuration: Math.round(averageDuration * 100) / 100,
+        last7Days: last7Days.map(entry => ({
+          date: entry.date,
+          duration: entry.duration,
+          bedtime: entry.bedtime,
+          wakeTime: entry.wakeTime,
+          stages: entry.stages ? {
+            deep: entry.stages.deep,
+            rem: entry.stages.rem,
+            core: entry.stages.core,
+            awake: entry.stages.awake
+          } : null
+        })),
+        trend: {
+          consistentBedtime: last7Days.every(entry => 
+            Math.abs(new Date(`2000-01-01 ${entry.bedtime}`).getHours() - 
+                    new Date(`2000-01-01 ${last7Days[0].bedtime}`).getHours()) <= 1
+          ),
+          meetingTarget: last7Days.filter(entry => entry.duration >= targetHours).length,
+          totalNights: last7Days.length
+        }
+      },
+      insights: {
+        message: `Here's my current sleep data for analysis. I'm ${vsTarget >= 0 ? 'meeting' : 'missing'} my ${targetHours}h target by ${vsTargetMinutes} minutes. Please analyze my sleep patterns and provide personalized insights.`
+      }
+    };
+    
+    return sleepContext;
+  };
+
+  // Function to navigate to chat with sleep context
+  const handleChatAboutSleep = async () => {
+    try {
+      const sleepContext = createSleepContextJSON();
+      
+      // Always log the sleep context structure for debugging
+      console.log('🗣️ Sleep Context for Chat:', JSON.stringify(sleepContext, null, 2));
+      
+      const contextMessage = `Here's my current sleep data for analysis:\n\n\`\`\`json\n${JSON.stringify(sleepContext, null, 2)}\n\`\`\`\n\n${sleepContext.insights.message}`;
+      
+      console.log('💬 Storing pending chat message and navigating to chat...');
+      
+      // Store the initial message to be sent when chat loads
+      await AsyncStorage.setItem('pendingChatMessage', contextMessage);
+      
+      // Add a flag to force fresh conversation creation
+      await AsyncStorage.setItem('forceFreshConversation', 'true');
+      
+      console.log('💬 AsyncStorage set complete, navigating to chat...');
+      
+      // Navigate to chat with a timestamp to force fresh navigation
+      const timestamp = Date.now();
+      router.push(`/(drawer)/chat?fresh=${timestamp}`);
+    } catch (error) {
+      console.error('Error creating sleep context:', error);
+      Alert.alert('Error', 'Failed to prepare sleep data for chat');
+    }
+  };
 
   return (
     <ScrollView style={[styles.container, { backgroundColor }]}>
@@ -167,9 +285,9 @@ export default function SleepScreen() {
 
         <View style={styles.chartSection}>
           <View style={styles.chartContainer}>
-            {displayData.slice(0, 7).reverse().map((entry, index) => {
+            {chartDataForBars.map((entry, index) => {
               const barHeight = (entry.duration / 9) * 120;
-              const isActive = index === displayData.slice(0, 7).length - 1;
+              const isActive = index === chartDataForBars.length - 1; // Last item is the newest
               
               return (
                 <View key={index} style={styles.barWrapper}>
@@ -207,6 +325,7 @@ export default function SleepScreen() {
                     )}
                   </View>
                   <Text style={styles.barLabel}>{Math.floor(entry.duration)}</Text>
+                  <Text style={styles.dateLabel}>{entry.date.split(' ').slice(1, 3).join(' ')}</Text>
                 </View>
               );
             })}
@@ -238,7 +357,7 @@ export default function SleepScreen() {
 
         <View style={styles.sleepLogSection}>
           <Text style={styles.sectionTitle}>Sleep Log</Text>
-          {displayData.slice(0, 4).map((entry) => (
+          {listData.map((entry) => (
             <TouchableOpacity
               key={entry.id}
               style={[
@@ -288,9 +407,9 @@ export default function SleepScreen() {
           ))}
         </View>
 
-        <TouchableOpacity style={styles.addButton}>
-          <FontAwesome name="plus" size={20} color="white" />
-          <Text style={styles.addButtonText}>Add Night</Text>
+        <TouchableOpacity style={styles.addButton} onPress={handleChatAboutSleep}>
+          <FontAwesome name="comments" size={20} color="white" />
+          <Text style={styles.addButtonText}>Chat about this</Text>
         </TouchableOpacity>
       </View>
     </ScrollView>
@@ -447,6 +566,12 @@ const styles = StyleSheet.create({
   barLabel: {
     fontSize: 12,
     color: '#666',
+  },
+  dateLabel: {
+    fontSize: 10,
+    color: '#999',
+    marginTop: 2,
+    textAlign: 'center',
   },
   targetLine: {
     position: 'absolute',

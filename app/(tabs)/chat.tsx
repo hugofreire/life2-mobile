@@ -5,6 +5,7 @@ import { View } from '@/components/Themed';
 import AnimatedMessage from '@/components/chat/AnimatedMessage';
 import ChatInput from '@/components/chat/ChatInput';
 import TypingIndicator from '@/components/chat/TypingIndicator';
+import NetworkLogger from '@/components/chat/NetworkLogger';
 import { useChat } from '@/hooks/useChat';
 import { ChatStyles } from '@/styles/chat';
 
@@ -113,6 +114,7 @@ export default function ChatScreen() {
         isLoading={isLoading}
         placeholder="Ask me anything..."
       />
+      <NetworkLogger />
     </SafeAreaView>
   );
 }

@@ -1,21 +1,26 @@
 import React from 'react';
-import { StyleSheet, ViewStyle } from 'react-native';
+import { StyleSheet, ViewStyle, Image } from 'react-native';
 import { Text, View } from '@/components/Themed';
 import { Message } from '@/types/chat';
+import { AIFunctionResultMessage } from './messages/AIFunctionResultMessage';
 
 interface MessageBubbleProps {
-  message: string;
-  isUser: boolean;
+  message: Message;
   isStreaming?: boolean;
-  timestamp: Date;
 }
 
 export default function MessageBubble({ 
   message, 
-  isUser, 
   isStreaming = false, 
-  timestamp 
 }: MessageBubbleProps) {
+  // Route based on message type
+  if (message.messageType === 'ai_function_result') {
+    return <AIFunctionResultMessage message={message} />;
+  }
+  
+  // Default to text message rendering
+  const isUser = message.role === 'user';
+  
   const formatTime = (date: Date) => {
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
@@ -27,11 +32,26 @@ export default function MessageBubble({
   return (
     <View style={[styles.container, isUser ? styles.userContainer : styles.aiContainer]}>
       <View style={[styles.bubble, bubbleStyle]}>
+        {/* Display images if present */}
+        {message.images && message.images.length > 0 && (
+          <View style={styles.imagesContainer}>
+            {message.images.map((image, index) => (
+              <Image
+                key={index}
+                source={{ uri: image.uri }}
+                style={styles.imageThumbnail}
+                resizeMode="cover"
+              />
+            ))}
+          </View>
+        )}
+        
+        {/* Display text content */}
         <Text style={[styles.messageText, textStyle]}>
-          {message}
+          {message.content}
           {isStreaming && <Text style={styles.cursor}>|</Text>}
         </Text>
-        <Text style={styles.timestamp}>{formatTime(timestamp)}</Text>
+        <Text style={styles.timestamp}>{formatTime(message.timestamp)}</Text>
       </View>
     </View>
   );
@@ -95,5 +115,17 @@ const styles = StyleSheet.create({
   cursor: {
     opacity: 0.7,
     fontWeight: 'bold',
+  },
+  imagesContainer: {
+    marginBottom: 8,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+  },
+  imageThumbnail: {
+    width: 120,
+    height: 120,
+    borderRadius: 8,
+    backgroundColor: '#F0F0F0',
   },
 });

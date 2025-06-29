@@ -1,20 +1,20 @@
-import { StyleSheet, ScrollView, TouchableOpacity, FlatList, Dimensions } from 'react-native';
+import { StyleSheet, ScrollView, TouchableOpacity, FlatList, Dimensions, ActivityIndicator, Alert } from 'react-native';
 import { Text, View, useThemeColor } from '@/components/Themed';
 import { FontAwesome } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { useState, useRef } from 'react';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useState, useRef, useEffect } from 'react';
+import { getExerciseApi, WorkoutSession, WorkoutExercise, ExerciseSet, UpdateSetDto, WorkoutProgress } from '@/services/exerciseApi';
 
 const { width } = Dimensions.get('window');
 
-interface SetLog {
-  id: string;
-  reps: number;
-  weight: number;
-  done: boolean;
-  ts?: number;
+// Extended interface for UI-specific properties
+interface SetLogUI extends ExerciseSet {
+  weight: number; // actualWeight with fallback to plannedWeight
+  reps: number;   // actualReps with fallback to plannedReps
+  done: boolean;  // mapped from isCompleted
 }
 
-interface Exercise {
+interface ExerciseUI {
   id: string;
   name: string;
   loadUnit: 'kg' | 'lb';
@@ -22,40 +22,10 @@ interface Exercise {
   lastReps: number;
   targetSets: number;
   supersetWith?: string;
-  sets: SetLog[];
+  sets: SetLogUI[];
+  workoutExerciseId: string;
 }
 
-const mockWorkoutData: Exercise[] = [
-  {
-    id: '1',
-    name: 'Bench Press',
-    loadUnit: 'kg',
-    lastWeight: 70,
-    lastReps: 8,
-    targetSets: 4,
-    sets: [
-      { id: '1-1', reps: 8, weight: 70, done: true, ts: Date.now() - 300000 },
-      { id: '1-2', reps: 8, weight: 70, done: true, ts: Date.now() - 180000 },
-      { id: '1-3', reps: 8, weight: 72.5, done: false },
-      { id: '1-4', reps: 8, weight: 72.5, done: false },
-    ],
-  },
-  {
-    id: '2',
-    name: 'Supinated Chin',
-    loadUnit: 'kg',
-    lastWeight: 70,
-    lastReps: 8,
-    targetSets: 4,
-    supersetWith: '1',
-    sets: [
-      { id: '2-1', reps: 8, weight: 70, done: false },
-      { id: '2-2', reps: 8, weight: 70, done: false },
-      { id: '2-3', reps: 8, weight: 70, done: false },
-      { id: '2-4', reps: 8, weight: 70, done: false },
-    ],
-  },
-];
 
 // Generate weight options: previous (-2.5kg), current, next (+2.5kg)
 const getWeightOptions = (currentWeight: number): number[] => {
@@ -67,7 +37,7 @@ const getWeightOptions = (currentWeight: number): number[] => {
 };
 
 interface SetRowProps {
-  set: SetLog;
+  set: SetLogUI;
   setIndex: number;
   exerciseId: string;
   onToggleDone: () => void;
@@ -124,7 +94,7 @@ const SetRow = ({ set, setIndex, exerciseId, onToggleDone, onUpdateWeight }: Set
 };
 
 interface ExerciseCardProps {
-  exercise: Exercise;
+  exercise: ExerciseUI;
   onUpdateSetWeight: (exerciseId: string, setIndex: number, weight: number) => void;
   onToggleSet: (exerciseId: string, setIndex: number) => void;
 }
@@ -157,14 +127,129 @@ const ExerciseCard = ({ exercise, onUpdateSetWeight, onToggleSet }: ExerciseCard
   );
 };
 
-export default function ExerciseScreen() {
+export default function WorkoutSessionScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams();
   const backgroundColor = useThemeColor({}, 'background');
-  const [exercises, setExercises] = useState<Exercise[]>(mockWorkoutData);
-  const [restTimer, setRestTimer] = useState<number>(92); // 1:32 as shown in image
+  
+  const [workoutSession, setWorkoutSession] = useState<WorkoutSession | null>(null);
+  const [exercises, setExercises] = useState<ExerciseUI[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [restTimer, setRestTimer] = useState<number>(0);
+  const [workoutStartTime] = useState<number>(Date.now());
+  
+  // NEW: Real-time progress tracking state
+  const [workoutProgress, setWorkoutProgress] = useState<WorkoutProgress | null>(null);
+  const [progressLoading, setProgressLoading] = useState(false);
   const flatListRef = useRef<FlatList>(null);
+  
+  const exerciseApi = getExerciseApi();
+  
+  // Extract session ID or template ID from params
+  const sessionId = params.sessionId as string;
+  const templateId = params.templateId as string;
 
-  const updateSetWeight = (exerciseId: string, setIndex: number, weight: number) => {
+  useEffect(() => {
+    loadWorkoutSession();
+  }, []);
+
+  // NEW: Load progress data when workout session changes
+  useEffect(() => {
+    if (workoutSession?.id) {
+      loadWorkoutProgress();
+      
+      // Set up interval to update progress every 30 seconds for real-time tracking
+      const progressInterval = setInterval(() => {
+        loadWorkoutProgress();
+      }, 30000);
+      
+      return () => clearInterval(progressInterval);
+    }
+  }, [workoutSession?.id]);
+
+  const loadWorkoutSession = async () => {
+    try {
+      setError(null);
+      let session: WorkoutSession;
+      
+      if (sessionId) {
+        // Load existing session
+        session = await exerciseApi.getWorkoutSession(sessionId);
+      } else if (templateId) {
+        // Create new session from template
+        session = await exerciseApi.startWorkoutSession(templateId);
+      } else {
+        throw new Error('No session or template ID provided');
+      }
+      
+      setWorkoutSession(session);
+      
+      // Transform workout exercises to UI format
+      const uiExercises = transformWorkoutExercisesToUI(session.workoutExercises || []);
+      setExercises(uiExercises);
+      
+      // Log for debugging
+      console.log('Workout session loaded:', {
+        sessionId: session.id,
+        templateId: session.workoutTemplateId,
+        exerciseCount: session.workoutExercises?.length || 0,
+        uiExerciseCount: uiExercises.length
+      });
+      
+    } catch (err) {
+      console.error('Error loading workout session:', err);
+      setError('Failed to load workout. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // NEW: Load real-time progress data from analytics API
+  const loadWorkoutProgress = async () => {
+    if (!workoutSession?.id || progressLoading) return;
+    
+    try {
+      setProgressLoading(true);
+      const progress = await exerciseApi.getWorkoutProgress(workoutSession.id);
+      setWorkoutProgress(progress);
+    } catch (err) {
+      console.error('Error loading workout progress:', err);
+      // Don't show error to user - progress is supplementary data
+    } finally {
+      setProgressLoading(false);
+    }
+  };
+
+  const transformWorkoutExercisesToUI = (workoutExercises: WorkoutExercise[]): ExerciseUI[] => {
+    return workoutExercises.map((we, index) => {
+      const exercise = we.exercise!;
+      const sets = we.exerciseSets || [];
+      
+      // Get historical data for "Last:" display
+      const lastWeight = 70; // TODO: Get from historical data
+      const lastReps = 8;    // TODO: Get from historical data
+      
+      return {
+        id: exercise.id,
+        name: exercise.name,
+        loadUnit: 'kg', // TODO: Get from user preferences
+        lastWeight,
+        lastReps,
+        targetSets: we.plannedSets || sets.length || 3,
+        workoutExerciseId: we.id,
+        sets: sets.map(set => ({
+          ...set,
+          weight: set.actualWeight || set.plannedWeight || lastWeight,
+          reps: set.actualReps || set.plannedReps || lastReps,
+          done: set.isCompleted
+        }))
+      };
+    });
+  };
+
+  const updateSetWeight = async (exerciseId: string, setIndex: number, weight: number) => {
+    // Update UI immediately (optimistic update)
     setExercises(prev => 
       prev.map(exercise => 
         exercise.id === exerciseId 
@@ -177,23 +262,92 @@ export default function ExerciseScreen() {
           : exercise
       )
     );
+    
+    // Sync with backend
+    try {
+      const exercise = exercises.find(e => e.id === exerciseId);
+      if (exercise && exercise.sets[setIndex]) {
+        const setId = exercise.sets[setIndex].id;
+        await exerciseApi.updateSet(setId, {
+          actualWeight: weight
+        });
+      }
+    } catch (err) {
+      console.error('Error updating set weight:', err);
+      // Revert optimistic update on error
+      loadWorkoutSession();
+    }
   };
 
-  const toggleSet = (exerciseId: string, setIndex: number) => {
+  const toggleSet = async (exerciseId: string, setIndex: number) => {
+    const exercise = exercises.find(e => e.id === exerciseId);
+    if (!exercise || !exercise.sets[setIndex]) return;
+    
+    const set = exercise.sets[setIndex];
+    const newDoneState = !set.done;
+    
+    // Update UI immediately (optimistic update)
     setExercises(prev => 
-      prev.map(exercise => 
-        exercise.id === exerciseId
+      prev.map(ex => 
+        ex.id === exerciseId
           ? {
-              ...exercise,
-              sets: exercise.sets.map((set, idx) => 
+              ...ex,
+              sets: ex.sets.map((s, idx) => 
                 idx === setIndex 
-                  ? { ...set, done: !set.done, ts: set.done ? undefined : Date.now() }
-                  : set
+                  ? { ...s, done: newDoneState, completedAt: newDoneState ? new Date().toISOString() : null }
+                  : s
               )
             }
-          : exercise
+          : ex
       )
     );
+    
+    // Sync with backend
+    try {
+      const setId = set.id;
+      const updateData: UpdateSetDto = {
+        isCompleted: newDoneState,
+        actualReps: set.reps,
+        actualWeight: set.weight
+      };
+      
+      if (newDoneState) {
+        updateData.completedAt = new Date().toISOString();
+      }
+      
+      await exerciseApi.updateSet(setId, updateData);
+      
+      // NEW: Refresh progress data after set completion
+      if (newDoneState) {
+        loadWorkoutProgress();
+      }
+    } catch (err) {
+      console.error('Error updating set completion:', err);
+      // Revert optimistic update on error
+      loadWorkoutSession();
+    }
+  };
+
+  const completeWorkout = async () => {
+    if (!workoutSession) return;
+    
+    try {
+      await exerciseApi.completeWorkout(workoutSession.id);
+      
+      Alert.alert(
+        'Workout Complete!',
+        'Great job finishing your workout.',
+        [
+          {
+            text: 'OK',
+            onPress: () => router.back()
+          }
+        ]
+      );
+    } catch (err) {
+      console.error('Error completing workout:', err);
+      Alert.alert('Error', 'Failed to complete workout. Please try again.');
+    }
   };
 
   const getCompletedSets = () => {
@@ -212,13 +366,61 @@ export default function ExerciseScreen() {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const progressPercent = (getCompletedSets() / getTotalSets()) * 100;
+  // NEW: Use analytics progress data if available, fallback to local calculation
+  const progressPercent = workoutProgress?.completionPercentage ?? 
+    (getCompletedSets() / getTotalSets()) * 100;
 
   // Check if user should add weight (all sets completed at current weight)
   const shouldSuggestIncrease = () => {
+    if (!exercises || exercises.length === 0) return false;
     const lastExercise = exercises[0];
+    if (!lastExercise || !lastExercise.sets || lastExercise.sets.length === 0) return false;
     return lastExercise.sets.every(set => set.done && set.weight === lastExercise.sets[0].weight);
   };
+
+  if (loading) {
+    return (
+      <View style={[styles.container, styles.centerContent]}>
+        <ActivityIndicator size="large" color="#5B9BD5" />
+        <Text style={styles.loadingText}>Loading workout...</Text>
+      </View>
+    );
+  }
+
+  if (error || !workoutSession) {
+    return (
+      <View style={[styles.container, styles.centerContent]}>
+        <FontAwesome name="exclamation-circle" size={60} color="#999" />
+        <Text style={styles.errorText}>{error || 'Workout not found'}</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={loadWorkoutSession}>
+          <Text style={styles.retryButtonText}>Retry</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  // Handle case where workout template has no exercises configured
+  if (!exercises || exercises.length === 0) {
+    return (
+      <View style={[styles.container, styles.centerContent]}>
+        <FontAwesome name="exclamation-triangle" size={60} color="#999" />
+        <Text style={styles.errorText}>No Exercises Configured</Text>
+        <Text style={styles.emptySubtext}>
+          This workout template doesn't have any exercises set up yet.
+        </Text>
+        <Text style={styles.emptySubtext}>
+          Template: {workoutSession?.workoutTemplate?.name || 'Unknown'}
+        </Text>
+        <TouchableOpacity style={styles.retryButton} onPress={() => router.back()}>
+          <Text style={styles.retryButtonText}>Go Back</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const completedSets = getCompletedSets();
+  const totalSets = getTotalSets();
+  const allSetsCompleted = completedSets === totalSets && totalSets > 0;
 
   return (
     <View style={styles.container}>
@@ -229,10 +431,20 @@ export default function ExerciseScreen() {
             <FontAwesome name="arrow-left" size={24} color="#333" />
           </TouchableOpacity>
           <View style={styles.headerCenter}>
-            <Text style={styles.sessionTitle}>Upper 1</Text>
-            <TouchableOpacity style={styles.restTimer}>
-              <Text style={styles.restTimerText}>{formatTime(restTimer)}</Text>
-            </TouchableOpacity>
+            <Text style={styles.sessionTitle}>{workoutSession?.name || 'Workout'}</Text>
+            <View style={styles.timerContainer}>
+              <TouchableOpacity style={styles.restTimer}>
+                <Text style={styles.restTimerText}>{formatTime(restTimer)}</Text>
+              </TouchableOpacity>
+              {/* NEW: Show estimated time remaining if available */}
+              {workoutProgress?.estimatedTimeRemaining && (
+                <View style={styles.etaTimer}>
+                  <Text style={styles.etaTimerText}>
+                    ~{Math.round(workoutProgress.estimatedTimeRemaining)} min left
+                  </Text>
+                </View>
+              )}
+            </View>
           </View>
         </View>
         
@@ -242,7 +454,13 @@ export default function ExerciseScreen() {
           </View>
         </View>
         
-        <Text style={styles.supersetInfo}>Superset A • Push/Pull heavy</Text>
+        <Text style={styles.supersetInfo}>
+          {workoutProgress ? 
+            `${workoutProgress.setsCompleted}/${workoutProgress.totalSets} sets • ${workoutProgress.exercisesCompleted}/${workoutProgress.totalExercises} exercises` + 
+            (workoutProgress.timeElapsed ? ` • ${Math.round(workoutProgress.timeElapsed)} min` : '') :
+            `${completedSets}/${totalSets} sets • ${Math.round((Date.now() - workoutStartTime) / 60000)} min`
+          }
+        </Text>
       </View>
 
       {/* Exercise List */}
@@ -261,8 +479,18 @@ export default function ExerciseScreen() {
         showsVerticalScrollIndicator={false}
       />
 
-      {/* Floating Coach Bar */}
-      {shouldSuggestIncrease() && (
+      {/* Complete Workout Button */}
+      {allSetsCompleted && (
+        <View style={styles.floatingCoachBar}>
+          <Text style={styles.coachText}>All sets completed!</Text>
+          <TouchableOpacity style={styles.completeButton} onPress={completeWorkout}>
+            <Text style={styles.completeButtonText}>Finish Workout</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      
+      {/* Coaching Suggestions */}
+      {shouldSuggestIncrease() && !allSetsCompleted && (
         <View style={styles.floatingCoachBar}>
           <Text style={styles.coachText}>Great job! Consider adding 2.5 kg next week</Text>
           <TouchableOpacity style={styles.coachButton}>
@@ -278,6 +506,52 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#f8f9fa',
+  },
+  centerContent: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  loadingText: {
+    fontSize: 16,
+    color: '#666',
+    marginTop: 12,
+  },
+  errorText: {
+    fontSize: 16,
+    color: '#d32f2f',
+    textAlign: 'center',
+    marginTop: 12,
+    marginBottom: 20,
+  },
+  emptySubtext: {
+    fontSize: 14,
+    color: '#999',
+    textAlign: 'center',
+    marginTop: 8,
+    paddingHorizontal: 40,
+  },
+  retryButton: {
+    backgroundColor: '#5B9BD5',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 20,
+  },
+  retryButtonText: {
+    color: 'white',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  completeButton: {
+    backgroundColor: '#4CAF50',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 20,
+  },
+  completeButtonText: {
+    color: 'white',
+    fontSize: 16,
+    fontWeight: '600',
   },
   stickyHeader: {
     paddingTop: 50,
@@ -304,6 +578,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  timerContainer: {
+    alignItems: 'flex-end',
+    gap: 6,
+  },
   sessionTitle: {
     fontSize: 28,
     fontWeight: 'bold',
@@ -318,6 +596,17 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: '#2E7D2E',
+  },
+  etaTimer: {
+    backgroundColor: '#FFF3E0',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  etaTimerText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#E65100',
   },
   progressContainer: {
     marginBottom: 10,

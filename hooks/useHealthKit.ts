@@ -255,7 +255,13 @@ export const useHealthKit = () => {
     // Convert to SleepEntry format with stage data
     const sleepEntries: SleepEntry[] = [];
     
-    sessionsByDate.forEach((sessions, dateString) => {
+    // Sort dates in descending order (newest first)
+    const sortedDates = Array.from(sessionsByDate.keys()).sort((a, b) => 
+      new Date(b).getTime() - new Date(a).getTime()
+    );
+    
+    sortedDates.forEach(dateString => {
+      const sessions = sessionsByDate.get(dateString)!;
       if (sessions.length === 0) return;
       
       // Filter to get main sleep period (exclude short naps)
@@ -322,7 +328,7 @@ export const useHealthKit = () => {
         stages: (stages.deep > 0 || stages.rem > 0 || stages.core > 0) ? stages : undefined
       };
 
-      sleepEntries.unshift(entry);
+      sleepEntries.push(entry); // Push since we're already processing in descending order
     });
 
     return sleepEntries.slice(0, 7); // Return last 7 days

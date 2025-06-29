@@ -1,3 +1,5 @@
+import { AIFunctionResult } from './aiFunctionResults';
+
 export interface Message {
   id: string;
   conversationId: string;
@@ -5,6 +7,14 @@ export interface Message {
   role: 'user' | 'assistant';
   timestamp: Date;
   isStreaming?: boolean;
+  images?: Array<{
+    uri: string;
+    base64?: string;
+    mimeType: string;
+  }>;
+  // AI Function Result Support
+  aiFunctionResult?: AIFunctionResult;
+  messageType?: 'text' | 'ai_function_result';
 }
 
 export interface Conversation {
