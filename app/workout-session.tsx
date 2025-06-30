@@ -360,6 +360,16 @@ export default function WorkoutSessionScreen() {
     return exercises.reduce((total, exercise) => total + exercise.sets.length, 0);
   };
 
+  const getCompletedExercises = () => {
+    return exercises.filter(exercise => 
+      exercise.sets.length > 0 && exercise.sets.every(set => set.done)
+    ).length;
+  };
+
+  const getTotalExercises = () => {
+    return exercises.length;
+  };
+
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
@@ -455,10 +465,10 @@ export default function WorkoutSessionScreen() {
         </View>
         
         <Text style={styles.supersetInfo}>
-          {workoutProgress ? 
+          {workoutProgress && workoutProgress.setsCompleted !== undefined && workoutProgress.totalSets !== undefined ? 
             `${workoutProgress.setsCompleted}/${workoutProgress.totalSets} sets • ${workoutProgress.exercisesCompleted}/${workoutProgress.totalExercises} exercises` + 
             (workoutProgress.timeElapsed ? ` • ${Math.round(workoutProgress.timeElapsed)} min` : '') :
-            `${completedSets}/${totalSets} sets • ${Math.round((Date.now() - workoutStartTime) / 60000)} min`
+            `${completedSets}/${totalSets} sets • ${getCompletedExercises()}/${getTotalExercises()} exercises • ${Math.round((Date.now() - workoutStartTime) / 60000)} min`
           }
         </Text>
       </View>
