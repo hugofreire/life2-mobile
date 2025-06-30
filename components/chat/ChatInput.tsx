@@ -3,7 +3,6 @@ import {
   StyleSheet,
   TextInput,
   TouchableOpacity,
-  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { View } from '@/components/Themed';
@@ -34,70 +33,62 @@ export default function ChatInput({
   const canSend = message.trim().length > 0 && !isLoading;
 
   return (
-    <KeyboardAvoidingView 
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={styles.keyboardAvoid}
-    >
-      <View style={styles.container}>
-        <View style={styles.inputContainer}>
-          <TextInput
-            style={styles.textInput}
-            value={message}
-            onChangeText={setMessage}
-            placeholder={placeholder}
-            placeholderTextColor="#999999"
-            multiline
-            maxLength={1000}
-            editable={!isLoading}
-            returnKeyType="send"
-            onSubmitEditing={handleSend}
-            blurOnSubmit={false}
-          />
-          
-          {/* Camera Button */}
-          {onCameraPress && (
-            <TouchableOpacity
-              style={styles.cameraButton}
-              onPress={onCameraPress}
-              disabled={isLoading}
-            >
-              <Ionicons 
-                name="camera" 
-                size={20} 
-                color={isLoading ? "#CCCCCC" : "#007AFF"} 
-              />
-            </TouchableOpacity>
-          )}
-          
-          {/* Send Button */}
+    <View style={styles.container}>
+      <View style={styles.inputContainer}>
+        <TextInput
+          style={styles.textInput}
+          value={message}
+          onChangeText={setMessage}
+          placeholder={placeholder}
+          placeholderTextColor="#999999"
+          multiline
+          maxLength={1000}
+          editable={!isLoading}
+          returnKeyType="send"
+          onSubmitEditing={handleSend}
+          blurOnSubmit={false}
+        />
+        
+        {/* Camera Button */}
+        {onCameraPress && (
           <TouchableOpacity
-            style={[
-              styles.sendButton,
-              canSend ? styles.sendButtonActive : styles.sendButtonInactive
-            ]}
-            onPress={handleSend}
-            disabled={!canSend}
+            style={styles.cameraButton}
+            onPress={onCameraPress}
+            disabled={isLoading}
           >
-            {isLoading ? (
-              <Ionicons name="hourglass" size={20} color="#FFFFFF" />
-            ) : (
-              <Ionicons 
-                name="send" 
-                size={20} 
-                color={canSend ? "#FFFFFF" : "#CCCCCC"} 
-              />
-            )}
+            <Ionicons 
+              name="camera" 
+              size={20} 
+              color={isLoading ? "#CCCCCC" : "#007AFF"} 
+            />
           </TouchableOpacity>
-        </View>
+        )}
+        
+        {/* Send Button */}
+        <TouchableOpacity
+          style={[
+            styles.sendButton,
+            canSend ? styles.sendButtonActive : styles.sendButtonInactive
+          ]}
+          onPress={handleSend}
+          disabled={!canSend}
+        >
+          {isLoading ? (
+            <Ionicons name="hourglass" size={20} color="#FFFFFF" />
+          ) : (
+            <Ionicons 
+              name="send" 
+              size={20} 
+              color={canSend ? "#FFFFFF" : "#CCCCCC"} 
+            />
+          )}
+        </TouchableOpacity>
       </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  keyboardAvoid: {
-    backgroundColor: 'transparent',
-  },
   container: {
     paddingHorizontal: 16,
     paddingVertical: 12,

@@ -4,8 +4,7 @@ import { ChatService, ConnectionState, getChatService } from '@/services/chatSer
 import { getMessageQueue } from '@/utils/messageQueue';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { config } from '@/config';
-import { MessageClassifier } from '@/utils/messageClassifier';
-import { RendererRegistry } from '@/utils/rendererRegistry';
+// Removed MessageClassifier and RendererRegistry - using embedded cards instead
 
 export interface UseChatOptions {
   conversationId?: string;
@@ -52,10 +51,7 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     initialConversationId || null
   );
 
-  // Initialize RendererRegistry
-  useEffect(() => {
-    RendererRegistry.initialize();
-  }, []);
+  // Note: RendererRegistry removed - using embedded cards parsing instead
   const [authToken, setAuthToken] = useState<string | null>(providedAuthToken || null);
 
   // Refs
@@ -63,11 +59,13 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
   const messageQueueRef = useRef(getMessageQueue());
   const unsubscribeFunctionsRef = useRef<(() => void)[]>([]);
 
-  // Load auth token from AsyncStorage
+  // Load auth token from auth service
   useEffect(() => {
     const loadAuthToken = async () => {
       try {
-        const storedToken = await AsyncStorage.getItem('authToken');
+        // Import auth service to avoid circular dependency
+        const { authService } = await import('@/services/authService');
+        const storedToken = await authService.getToken();
         if (storedToken && !providedAuthToken) {
           setAuthToken(storedToken);
         }
@@ -315,25 +313,7 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     setStreamingMessage('');
   }, []);
 
-  const handleAIFunctionResult = useCallback((data: any) => {
-    console.log('🤖 AI Function Result received in useChat:', data);
-    
-    if (MessageClassifier.isAIFunctionResult(data)) {
-      const functionResultMessage = MessageClassifier.createAIFunctionMessage(
-        data,
-        currentConversation || 'unknown'
-      );
-      
-      console.log('✨ Created AI function result message:', {
-        id: functionResultMessage.id,
-        functionName: functionResultMessage.aiFunctionResult?.functionName,
-        messageType: functionResultMessage.messageType
-      });
-      
-      // Add the AI function result message to the chat
-      setMessages(prev => [...prev, functionResultMessage]);
-    }
-  }, [currentConversation]);
+  // Note: AI function results now embedded in chat-stream as cards - no separate handling needed
 
   // Actions
   const connect = useCallback(async (): Promise<void> => {
@@ -581,19 +561,15 @@ export const useChat = (options: UseChatOptions = {}): UseChatReturn => {
     const unsubscribeStream = chatServiceRef.current.onStreamingEvent(handleStreamEvent);
     const unsubscribeError = chatServiceRef.current.onErrorOccurred(handleError);
     
-    // 🆕 Register AI function result handler
-    chatServiceRef.current.onAIFunctionResult(handleAIFunctionResult);
-    
     // Store unsubscribe functions for cleanup
     unsubscribeFunctionsRef.current = [
       unsubscribeConnState,
       unsubscribeMessage,
       unsubscribeStream,
-      unsubscribeError,
-      () => chatServiceRef.current?.offAIFunctionResult(handleAIFunctionResult)
+      unsubscribeError
     ];
 
-  }, [handleNewMessage, handleStreamEvent, handleError, handleAIFunctionResult]);
+  }, [handleNewMessage, handleStreamEvent, handleError]);
 
   const addMessage = useCallback((message: Message): void => {
     console.log('📝 Adding message locally:', {

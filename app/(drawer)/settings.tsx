@@ -1,11 +1,27 @@
 import { StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Text as ThemedText, View as ThemedView } from '@/components/Themed';
 import { router } from 'expo-router';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
+import { authService, User } from '@/services/authService';
 
 export default function SettingsScreen() {
   const [showProfile, setShowProfile] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+
+  // Load user data
+  useEffect(() => {
+    loadUserData();
+  }, []);
+
+  const loadUserData = async () => {
+    try {
+      const userData = await authService.getUser();
+      setUser(userData);
+    } catch (error) {
+      console.error('Failed to load user data:', error);
+    }
+  };
 
   const handleLogout = () => {
     Alert.alert(
@@ -19,10 +35,17 @@ export default function SettingsScreen() {
         {
           text: 'Logout',
           style: 'destructive',
-          onPress: () => {
-            // TODO: Implement actual logout logic
-            console.log('User logged out');
-            Alert.alert('Success', 'Logout functionality coming soon!');
+          onPress: async () => {
+            try {
+              await authService.logout();
+              console.log('✅ User logged out successfully');
+              
+              // Navigate to login screen
+              router.replace('/auth/login');
+            } catch (error) {
+              console.error('❌ Logout failed:', error);
+              Alert.alert('Error', 'Failed to logout. Please try again.');
+            }
           },
         },
       ]
@@ -47,9 +70,13 @@ export default function SettingsScreen() {
             <ThemedView style={styles.profileContent}>
               <ThemedView style={styles.card}>
                 <ThemedText style={styles.cardTitle}>User Information</ThemedText>
-                <ThemedText style={styles.cardText}>Name: John Doe</ThemedText>
-                <ThemedText style={styles.cardText}>Email: john@example.com</ThemedText>
-                <ThemedText style={styles.cardText}>Member since: 2024</ThemedText>
+                <ThemedText style={styles.cardText}>
+                  Name: {user?.firstName && user?.lastName 
+                    ? `${user.firstName} ${user.lastName}` 
+                    : user?.name || 'N/A'}
+                </ThemedText>
+                <ThemedText style={styles.cardText}>Email: {user?.email || 'N/A'}</ThemedText>
+                <ThemedText style={styles.cardText}>ID: {user?.id?.substring(0, 8) || 'N/A'}...</ThemedText>
               </ThemedView>
 
               <ThemedView style={styles.card}>
@@ -73,7 +100,7 @@ export default function SettingsScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-            <ThemedText style={styles.logoutText}>Logout</ThemedText>
+            <ThemedText style={styles.logoutText}>🚪 Logout</ThemedText>
           </TouchableOpacity>
         </ThemedView>
       </ScrollView>

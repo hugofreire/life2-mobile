@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, ViewStyle, Image } from 'react-native';
 import { Text, View } from '@/components/Themed';
 import { Message } from '@/types/chat';
-import { AIFunctionResultMessage } from './messages/AIFunctionResultMessage';
+import { MessageRenderer } from './MessageRenderer';
 
 interface MessageBubbleProps {
   message: Message;
@@ -13,12 +13,6 @@ export default function MessageBubble({
   message, 
   isStreaming = false, 
 }: MessageBubbleProps) {
-  // Route based on message type
-  if (message.messageType === 'ai_function_result') {
-    return <AIFunctionResultMessage message={message} />;
-  }
-  
-  // Default to text message rendering
   const isUser = message.role === 'user';
   
   const formatTime = (date: Date) => {
@@ -46,11 +40,12 @@ export default function MessageBubble({
           </View>
         )}
         
-        {/* Display text content */}
-        <Text style={[styles.messageText, textStyle]}>
-          {message.content}
-          {isStreaming && <Text style={styles.cursor}>|</Text>}
-        </Text>
+        {/* Display content with embedded card support */}
+        <MessageRenderer 
+          content={message.content} 
+          textStyle={[styles.messageText, textStyle]}
+          isStreaming={isStreaming}
+        />
         <Text style={styles.timestamp}>{formatTime(message.timestamp)}</Text>
       </View>
     </View>

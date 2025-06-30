@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -9,12 +9,19 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
+import { authService } from '@/services/authService';
 
 export default function LoginScreen() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('workout@test.com');
+  const [password, setPassword] = useState('Password123!');
   const [isLoading, setIsLoading] = useState(false);
+
+  // Pre-fill with hardcoded values
+  useEffect(() => {
+    setEmail('workout@test.com');
+    setPassword('Password123!');
+  }, []);
 
   const handleLogin = async () => {
     if (!email || !password) {
@@ -24,16 +31,37 @@ export default function LoginScreen() {
 
     setIsLoading(true);
     
-    // TODO: Implement actual login logic
     try {
-      // Placeholder for login API call
-      console.log('Login attempt:', { email, password });
-      Alert.alert('Success', 'Login functionality coming soon!');
-    } catch (error) {
-      Alert.alert('Error', 'Login failed');
+      console.log('🚀 Attempting login with:', { email, password: password.substring(0, 3) + '...' });
+      const result = await authService.login(email, password);
+      
+      console.log('✅ Login successful:', { 
+        token: result.token ? result.token.substring(0, 20) + '...' : 'no token', 
+        user: result.user ? { id: result.user.id, email: result.user.email } : 'no user'
+      });
+      
+      Alert.alert('Success', 'Login successful!', [
+        {
+          text: 'OK',
+          onPress: () => {
+            // Navigate to main app
+            router.replace('/(drawer)/chat');
+          }
+        }
+      ]);
+    } catch (error: any) {
+      console.error('❌ Login failed:', error);
+      Alert.alert('Login Failed', error.message || 'Please try again');
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleQuickLogin = () => {
+    // Reset to hardcoded values
+    setEmail('workout@test.com');
+    setPassword('Password123!');
+    handleLogin();
   };
 
   return (
@@ -72,6 +100,16 @@ export default function LoginScreen() {
           >
             <Text style={styles.buttonText}>
               {isLoading ? 'Signing In...' : 'Sign In'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.quickButton]}
+            onPress={handleQuickLogin}
+            disabled={isLoading}
+          >
+            <Text style={styles.quickButtonText}>
+              🚀 Quick Login (Test Account)
             </Text>
           </TouchableOpacity>
 
@@ -133,6 +171,18 @@ const styles = StyleSheet.create({
     backgroundColor: '#ccc',
   },
   buttonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  quickButton: {
+    backgroundColor: '#34C759',
+    borderRadius: 12,
+    padding: 16,
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  quickButtonText: {
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',

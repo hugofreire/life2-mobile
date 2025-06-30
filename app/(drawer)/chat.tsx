@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { StyleSheet, ScrollView, SafeAreaView, RefreshControl } from 'react-native';
+import { StyleSheet, ScrollView, SafeAreaView, RefreshControl, KeyboardAvoidingView, Platform, Keyboard } from 'react-native';
 // import * as Haptics from 'expo-haptics'; // Temporarily disabled for testing
 import { View } from '@/components/Themed';
 import AnimatedMessage from '@/components/chat/AnimatedMessage';
@@ -18,6 +18,7 @@ export default function ChatScreen() {
   const [refreshing, setRefreshing] = React.useState(false);
   const [isCameraVisible, setIsCameraVisible] = useState(false);
   const [hasCreatedConversation, setHasCreatedConversation] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   
   // Get conversation ID from URL parameters
   const { conversationId, fresh } = useLocalSearchParams<{ conversationId?: string, fresh?: string }>();
@@ -104,6 +105,32 @@ export default function ChatScreen() {
   // useEffect(() => {
   //   startNewConversation(); // Disabled for testing with fixed conversation ID
   // }, []);
+
+  // Keyboard event listeners for better handling
+  useEffect(() => {
+    const keyboardDidShowListener = Keyboard.addListener(
+      'keyboardDidShow',
+      (e) => {
+        setKeyboardHeight(e.endCoordinates.height);
+        // Scroll to bottom when keyboard appears
+        setTimeout(() => {
+          scrollViewRef.current?.scrollToEnd({ animated: true });
+        }, 100);
+      }
+    );
+    
+    const keyboardDidHideListener = Keyboard.addListener(
+      'keyboardDidHide',
+      () => {
+        setKeyboardHeight(0);
+      }
+    );
+
+    return () => {
+      keyboardDidShowListener?.remove();
+      keyboardDidHideListener?.remove();
+    };
+  }, []);
 
   // Auto-scroll to bottom when new messages arrive with haptic feedback
   useEffect(() => {
@@ -252,57 +279,67 @@ export default function ChatScreen() {
 
   return (
     <SafeAreaView style={ChatStyles.container}>
-      <View style={ChatStyles.messagesContainer}>
-        <ScrollView
-          ref={scrollViewRef}
-          style={ChatStyles.scrollView}
-          contentContainerStyle={ChatStyles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={handleRefresh}
-              tintColor="#007AFF"
-              title="Pull to start new conversation"
-            />
-          }
+              <KeyboardAvoidingView 
+          style={{ flex: 1 }} 
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
         >
-          {messages.map((message, index) => (
-            <AnimatedMessage
-              key={message.id}
-              message={message}
-              isStreaming={false}
-              animationDelay={index * 50} // Stagger animations
-            />
-          ))}
-          
-          {/* Show streaming message while AI is responding */}
-          {isStreaming && streamingMessage && (
-            <AnimatedMessage
-              key="streaming"
-              message={{
-                id: 'streaming',
-                conversationId: currentConversation || '',
-                content: streamingMessage,
-                role: 'assistant',
-                timestamp: new Date(),
-                isStreaming: true,
-              }}
-              isStreaming={true}
-              animationDelay={0}
-            />
-          )}
-          
-          {/* Show typing indicator when loading but not streaming */}
-          <TypingIndicator visible={isLoading && !isStreaming} />
-        </ScrollView>
-      </View>
-      <ChatInput
-        onSendMessage={handleSendMessage}
-        onCameraPress={handleCameraPress}
-        isLoading={isLoading}
-        placeholder="Ask me anything..."
-      />
+        <View style={ChatStyles.messagesContainer}>
+          <ScrollView
+            ref={scrollViewRef}
+            style={ChatStyles.scrollView}
+            contentContainerStyle={ChatStyles.scrollContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            automaticallyAdjustContentInsets={false}
+            contentInsetAdjustmentBehavior="automatic"
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={handleRefresh}
+                tintColor="#007AFF"
+                title="Pull to start new conversation"
+              />
+            }
+          >
+            {messages.map((message, index) => (
+              <AnimatedMessage
+                key={message.id}
+                message={message}
+                isStreaming={false}
+                animationDelay={index * 50} // Stagger animations
+              />
+            ))}
+            
+            {/* Show streaming message while AI is responding */}
+            {isStreaming && streamingMessage && (
+              <AnimatedMessage
+                key="streaming"
+                message={{
+                  id: 'streaming',
+                  conversationId: currentConversation || '',
+                  content: streamingMessage,
+                  role: 'assistant',
+                  timestamp: new Date(),
+                  isStreaming: true,
+                }}
+                isStreaming={true}
+                animationDelay={0}
+              />
+            )}
+            
+            {/* Show typing indicator when loading but not streaming */}
+            <TypingIndicator visible={isLoading && !isStreaming} />
+          </ScrollView>
+        </View>
+        <ChatInput
+          onSendMessage={handleSendMessage}
+          onCameraPress={handleCameraPress}
+          isLoading={isLoading}
+          placeholder="Ask me anything..."
+        />
+      </KeyboardAvoidingView>
       
       {/* Camera Modal */}
       <SimpleCameraModal

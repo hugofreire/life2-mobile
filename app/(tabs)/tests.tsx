@@ -4,7 +4,7 @@ import { Text as ThemedText, View as ThemedView, useThemeColor } from '@/compone
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { io } from 'socket.io-client';
 import { config } from '@/config';
-import { WorkoutTemplatesCard } from '@/components/chat/cards/WorkoutTemplatesCard';
+import { WorkoutCard } from '@/components/chat/cards/WorkoutCard';
 
 // Conditional import for HealthKit (iOS only)
 let HealthKit: any = null;
@@ -1297,7 +1297,7 @@ export default function TestsScreen() {
           <ThemedView style={[styles.testItem, { backgroundColor: backgroundColor === '#000' ? '#1c1c1e' : '#f5f5f5' }]}>
             <ThemedText style={styles.testName}>AI Function Result Rendering</ThemedText>
             <ThemedText style={styles.infoText}>
-              🤖 Tests WorkoutTemplatesCard rendering with AI function calling data
+              🤖 Tests WorkoutCard rendering with embedded AI function results
             </ThemedText>
             <TouchableOpacity 
               style={[styles.button, isAiRenderLoading && styles.buttonDisabled]} 
@@ -1315,10 +1315,10 @@ export default function TestsScreen() {
               </ThemedView>
             )}
 
-            {/* Render the WorkoutTemplatesCard directly */}
+            {/* Render the WorkoutCard directly */}
             {showWorkoutTemplatesCard && (
               <ThemedView style={{ marginTop: 12 }}>
-                <WorkoutTemplatesCard data={showWorkoutTemplatesCard} />
+                <WorkoutCard type="templates" data={showWorkoutTemplatesCard} />
               </ThemedView>
             )}
           </ThemedView>

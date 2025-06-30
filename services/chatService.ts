@@ -22,7 +22,6 @@ export class ChatService {
   private onMessageReceivedListeners: ((message: Message) => void)[] = [];
   private onStreamEventListeners: ((event: ChatStreamEvent) => void)[] = [];
   private onErrorListeners: ((error: string) => void)[] = [];
-  private aiFunctionResultHandlers: ((data: any) => void)[] = [];
 
   constructor(config: ChatServiceConfig) {
     this.config = {
@@ -307,42 +306,7 @@ export class ChatService {
         }
       });
       
-      // 🏋️‍♂️ Listen for workout-data events with comprehensive logging
-      this.socket.on('workout-data', (data) => {
-        console.log('🏋️‍♂️ WORKOUT-DATA EVENT RECEIVED:');
-        console.log('📊 Full workout-data payload:', JSON.stringify(data, null, 2));
-        
-        if (data.type === 'function_results') {
-          console.log('🎯 Function results detected:');
-          data.results?.forEach((result: any, index: number) => {
-            console.log(`📋 Result ${index + 1}:`, {
-              functionName: result.functionName,
-              success: result.result?.success,
-              dataKeys: result.result?.data ? Object.keys(result.result.data) : [],
-              dataPreview: result.result?.data
-            });
-            
-            // Log specific data types (keeping existing logging)
-            if (result.functionName === 'get_workout_templates' && result.result?.data?.templates) {
-              console.log('📝 Template data:', {
-                count: result.result.data.count,
-                templates: result.result.data.templates
-              });
-            }
-          });
-          
-          // 🔄 UPDATED: Route to AI function result handlers instead of just logging
-          this.aiFunctionResultHandlers.forEach(handler => {
-            try {
-              handler(data);
-            } catch (error) {
-              console.error('Error in AI function result handler:', error);
-            }
-          });
-        } else {
-          console.log('🔄 Other workout-data type:', data.type);
-        }
-      });
+      // Note: workout-data events removed - using embedded cards in chat-stream instead
       
       this.socket.on('conversation-joined', (data) => {
         console.log('✅ Joined conversation:', data.conversationId);
@@ -469,15 +433,7 @@ export class ChatService {
     });
   }
 
-  onAIFunctionResult(handler: (data: any) => void): void {
-    this.aiFunctionResultHandlers.push(handler);
-  }
-  
-  offAIFunctionResult(handler: (data: any) => void): void {
-    this.aiFunctionResultHandlers = this.aiFunctionResultHandlers.filter(
-      h => h !== handler
-    );
-  }
+  // AI function result handlers removed - using embedded cards in chat-stream instead
 
   private attemptReconnect(): void {
     if (this.reconnectAttempts >= (this.config.maxReconnectAttempts || 5)) {
