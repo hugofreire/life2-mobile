@@ -123,7 +123,7 @@ export const ChatStyles = StyleSheet.create({
   },
   scrollContent: {
     paddingVertical: ChatDimensions.sectionSpacing,
-    flexGrow: 1,
+    // Remove flexGrow: 1 to prevent scrolling issues
   },
   
   // Message styles

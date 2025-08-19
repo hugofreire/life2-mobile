@@ -27,15 +27,42 @@ const getCurrentDayOfWeek = (): number => {
   return today.getDay() === 0 ? 7 : today.getDay(); // Convert Sunday=0 to Sunday=7
 };
 
+// Helper function to get the start of the week (Monday)
+const getStartOfWeek = (date: Date): Date => {
+  const d = new Date(date);
+  const day = d.getDay();
+  const diff = d.getDate() - day + (day === 0 ? -6 : 1); // Adjust when day is Sunday
+  return new Date(d.setDate(diff));
+};
+
+// Helper function to format week range
+const formatWeekRange = (startDate: Date): string => {
+  const endDate = new Date(startDate);
+  endDate.setDate(startDate.getDate() + 6);
+  
+  const startMonth = startDate.toLocaleDateString('en-US', { month: 'short' });
+  const endMonth = endDate.toLocaleDateString('en-US', { month: 'short' });
+  const startDay = startDate.getDate();
+  const endDay = endDate.getDate();
+  
+  if (startMonth === endMonth) {
+    return `${startMonth} ${startDay}-${endDay}`;
+  } else {
+    return `${startMonth} ${startDay} - ${endMonth} ${endDay}`;
+  }
+};
+
 const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 interface DayCardProps {
   schedule: UIWeeklySchedule;
   dayName: string;
+  date?: Date; // Optional specific date for this day
+  isCurrentWeek: boolean;
   onPress: () => void;
 }
 
-const DayCard = ({ schedule, dayName, onPress }: DayCardProps) => {
+const DayCard = ({ schedule, dayName, date, isCurrentWeek, onPress }: DayCardProps) => {
   const backgroundColor = useThemeColor({}, 'background');
   
   const getStatusIcon = () => {
@@ -65,6 +92,9 @@ const DayCard = ({ schedule, dayName, onPress }: DayCardProps) => {
       activeOpacity={0.7}
     >
       <Text style={styles.dayName}>{dayName}</Text>
+      {!isCurrentWeek && date && (
+        <Text style={styles.dayDate}>{date.getDate()}</Text>
+      )}
       <Text style={styles.statusIcon}>{getStatusIcon()}</Text>
       
       {schedule.isRestDay ? (
@@ -94,10 +124,31 @@ export default function WorkoutProgramScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   
-  // Load workout program data on component mount
+  // Week navigation state
+  const [currentWeekOffset, setCurrentWeekOffset] = useState(0); // 0 = current week, -1 = last week, 1 = next week
+  const [selectedWeekStart, setSelectedWeekStart] = useState<Date>(getStartOfWeek(new Date()));
+  
+  // Load workout program data on component mount and when week changes
   useEffect(() => {
     loadWorkoutProgram();
-  }, []);
+  }, [currentWeekOffset]);
+
+  // Week navigation functions
+  const goToPreviousWeek = () => {
+    const newOffset = currentWeekOffset - 1;
+    setCurrentWeekOffset(newOffset);
+    const newWeekStart = new Date(getStartOfWeek(new Date()));
+    newWeekStart.setDate(newWeekStart.getDate() + (newOffset * 7));
+    setSelectedWeekStart(newWeekStart);
+  };
+
+  const goToNextWeek = () => {
+    const newOffset = currentWeekOffset + 1;
+    setCurrentWeekOffset(newOffset);
+    const newWeekStart = new Date(getStartOfWeek(new Date()));
+    newWeekStart.setDate(newWeekStart.getDate() + (newOffset * 7));
+    setSelectedWeekStart(newWeekStart);
+  };
   
   const loadWorkoutProgram = async () => {
     try {
@@ -181,26 +232,38 @@ export default function WorkoutProgramScreen() {
       console.log('📋 getActiveSession result:', activeWorkoutSession);
       setActiveSession(activeWorkoutSession);
       
-      // Transform schedule to include status based on current day and active session
+      // Transform schedule to include status based on selected week and current day
       console.log('🗓️ Starting schedule transformation...');
       const today = new Date();
       const currentDayOfWeek = today.getDay() === 0 ? 7 : today.getDay(); // Convert Sunday (0) to 7
+      const isCurrentWeek = currentWeekOffset === 0;
+      const selectedWeekEnd = new Date(selectedWeekStart);
+      selectedWeekEnd.setDate(selectedWeekStart.getDate() + 6);
+      
       console.log('📅 Current day of week:', currentDayOfWeek);
+      console.log('📅 Selected week start:', selectedWeekStart);
+      console.log('📅 Is current week:', isCurrentWeek);
       console.log('📋 Weekly schedule to process:', weeklySchedule);
       
       const enhancedSchedule: UIWeeklySchedule[] = weeklySchedule.map(schedule => {
         let status: 'completed' | 'today' | 'pending' | 'active' = 'pending';
         
-        if (schedule.dayOfWeek === currentDayOfWeek) {
-          if (activeWorkoutSession && 
-              activeWorkoutSession.workoutTemplateId === schedule.workoutTemplate?.id) {
-            status = 'active'; // Currently in progress
-          } else {
-            status = 'today'; // Available for today
+        if (isCurrentWeek) {
+          // Current week logic
+          if (schedule.dayOfWeek === currentDayOfWeek) {
+            if (activeWorkoutSession && 
+                activeWorkoutSession.workoutTemplateId === schedule.workoutTemplate?.id) {
+              status = 'active'; // Currently in progress
+            } else {
+              status = 'today'; // Available for today
+            }
+          } else if (schedule.dayOfWeek < currentDayOfWeek) {
+            // Past days - check if they have completed sessions (simplified for now)
+            status = 'pending'; // TODO: Check actual completion status from database
           }
-        } else if (schedule.dayOfWeek < currentDayOfWeek) {
-          // Past days - check if they have completed sessions (simplified for now)
-          status = 'pending'; // TODO: Check actual completion status from database
+        } else {
+          // Past or future weeks - all days are available for logging
+          status = 'pending';
         }
         
         return {
@@ -240,11 +303,16 @@ export default function WorkoutProgramScreen() {
     if (schedule.isRestDay) return;
     
     if (schedule.status === 'active' && activeSession) {
-      // Navigate to existing active session
+      // Navigate to existing active session (only possible for current week)
       router.push(`/workout-session?sessionId=${activeSession.id}`);
     } else if (schedule.workoutTemplate?.id) {
-      // Navigate to create new session with template ID
-      router.push(`/workout-session?templateId=${schedule.workoutTemplate.id}`);
+      // Calculate the specific date for this workout
+      const workoutDate = new Date(selectedWeekStart);
+      workoutDate.setDate(selectedWeekStart.getDate() + (schedule.dayOfWeek - 1)); // dayOfWeek is 1-based
+      
+      // Navigate to create new session with template ID and specific date
+      const dateParam = workoutDate.toISOString().split('T')[0]; // YYYY-MM-DD format
+      router.push(`/workout-session?templateId=${schedule.workoutTemplate.id}&date=${dateParam}`);
     }
   };
 
@@ -310,20 +378,48 @@ export default function WorkoutProgramScreen() {
 
       {/* Weekly Calendar */}
       <View style={styles.weekSection}>
-        <Text style={styles.sectionTitle}>This Week</Text>
+        <View style={styles.weekHeader}>
+          <TouchableOpacity 
+            style={styles.weekNavButton}
+            onPress={goToPreviousWeek}
+            activeOpacity={0.7}
+          >
+            <FontAwesome name="chevron-left" size={18} color="#5B9BD5" />
+          </TouchableOpacity>
+          
+          <Text style={styles.sectionTitle}>
+            {currentWeekOffset === 0 ? 'This Week' : formatWeekRange(selectedWeekStart)}
+          </Text>
+          
+          <TouchableOpacity 
+            style={styles.weekNavButton}
+            onPress={goToNextWeek}
+            activeOpacity={0.7}
+          >
+            <FontAwesome name="chevron-right" size={18} color="#5B9BD5" />
+          </TouchableOpacity>
+        </View>
+        
         <ScrollView 
           horizontal 
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.weeklyCalendar}
         >
-          {program.weeklySchedule.map((schedule, index) => (
-            <DayCard
-              key={schedule.dayOfWeek}
-              schedule={schedule}
-              dayName={dayNames[index]}
-              onPress={() => handleDayPress(schedule)}
-            />
-          ))}
+          {program.weeklySchedule.map((schedule, index) => {
+            const cardDate = new Date(selectedWeekStart);
+            cardDate.setDate(selectedWeekStart.getDate() + index);
+            
+            return (
+              <DayCard
+                key={schedule.dayOfWeek}
+                schedule={schedule}
+                dayName={dayNames[index]}
+                date={cardDate}
+                isCurrentWeek={currentWeekOffset === 0}
+                onPress={() => handleDayPress(schedule)}
+              />
+            );
+          })}
         </ScrollView>
       </View>
 
@@ -466,10 +562,25 @@ const styles = StyleSheet.create({
   weekSection: {
     padding: 20,
   },
+  weekHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 15,
+  },
+  weekNavButton: {
+    padding: 8,
+    borderRadius: 20,
+    backgroundColor: '#f0f0f0',
+    minWidth: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   sectionTitle: {
     fontSize: 18,
     fontWeight: '600',
-    marginBottom: 15,
+    flex: 1,
+    textAlign: 'center',
   },
   weeklyCalendar: {
     gap: 12,
@@ -511,6 +622,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textTransform: 'uppercase',
     color: '#666',
+  },
+  dayDate: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#333',
+    marginTop: 2,
   },
   statusIcon: {
     fontSize: 20,

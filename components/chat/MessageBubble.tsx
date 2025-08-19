@@ -16,7 +16,9 @@ export default function MessageBubble({
   const isUser = message.role === 'user';
   
   const formatTime = (date: Date) => {
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (!date) return '';
+    const timestamp = date instanceof Date ? date : new Date(date);
+    return timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
   const bubbleStyle: ViewStyle = isUser ? styles.userBubble : styles.aiBubble;
@@ -45,6 +47,7 @@ export default function MessageBubble({
           content={message.content} 
           textStyle={[styles.messageText, textStyle]}
           isStreaming={isStreaming}
+          isUser={isUser}
         />
         <Text style={styles.timestamp}>{formatTime(message.timestamp)}</Text>
       </View>

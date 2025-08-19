@@ -85,9 +85,7 @@ export default function ChatScreen() {
           {messages.map((message, index) => (
             <AnimatedMessage
               key={message.id}
-              message={message.content}
-              isUser={message.role === 'user'}
-              timestamp={message.timestamp}
+              message={message}
               isStreaming={false}
               animationDelay={index * 50} // Stagger animations
             />
@@ -97,9 +95,13 @@ export default function ChatScreen() {
           {isStreaming && streamingMessage && (
             <AnimatedMessage
               key="streaming"
-              message={streamingMessage}
-              isUser={false}
-              timestamp={new Date()}
+              message={{
+                id: 'streaming',
+                content: streamingMessage,
+                role: 'assistant',
+                timestamp: new Date(),
+                conversationId: ''
+              }}
               isStreaming={true}
               animationDelay={0}
             />

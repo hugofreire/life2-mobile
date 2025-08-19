@@ -2,11 +2,13 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { WorkoutCard } from './cards/WorkoutCard';
 import { SupplementCard } from './cards/SupplementCard';
+import { MarkdownText } from './MarkdownText';
 
 interface MessageRendererProps {
   content: string;
   textStyle?: any;
   isStreaming?: boolean;
+  isUser?: boolean;
 }
 
 interface MessagePart {
@@ -19,7 +21,8 @@ interface MessagePart {
 export const MessageRenderer: React.FC<MessageRendererProps> = ({ 
   content, 
   textStyle = {},
-  isStreaming = false 
+  isStreaming = false,
+  isUser = false 
 }) => {
   const parseContentWithCards = (text: string): MessagePart[] => {
     const parts: MessagePart[] = [];
@@ -110,12 +113,16 @@ export const MessageRenderer: React.FC<MessageRendererProps> = ({
     switch (part.type) {
       case 'text':
         return (
-          <Text key={index} style={[styles.messageText, textStyle]}>
-            {part.content}
+          <View key={index}>
+            <MarkdownText 
+              content={part.content || ''}
+              style={textStyle}
+              isUser={isUser}
+            />
             {isStreaming && index === parseContentWithCards(content).length - 1 && (
-              <Text style={styles.cursor}>|</Text>
+              <Text style={[styles.cursor, textStyle]}>|</Text>
             )}
-          </Text>
+          </View>
         );
       
       case 'workout-card':
@@ -156,7 +163,7 @@ export const MessageRenderer: React.FC<MessageRendererProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
+    // Remove flex: 1 to prevent layout issues in message bubbles
   },
   messageText: {
     fontSize: 16,
